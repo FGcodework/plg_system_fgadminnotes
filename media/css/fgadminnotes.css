@@ -386,20 +386,23 @@ body.fgan-open {
 }
 
 
-/* 1.9.0: change dot, size counter, export button */
-.fgan-trigger.fgan-in-header { position: relative; }
+/* 1.9.0: change dot, size counter, export button.
+   The dot is a plain inline element at the end of the button: it must NOT
+   make the button a positioned ancestor, because Atum positions the header
+   icon/text relative to .header-item-content (see position: static above). */
 .fgan-dot {
-    position: absolute;
-    top: .2rem;
-    right: .2rem;
+    display: inline-block;
+    flex: none;
     width: .6rem;
     height: .6rem;
+    margin-inline-start: .4rem;
     border-radius: 50%;
     background: #ff6b4a;
     box-shadow: 0 0 0 2px rgba(255, 255, 255, .85);
     pointer-events: none;
 }
 .fgan-dot[hidden] { display: none; }
+.fgan-trigger.fgan-in-header .fgan-dot { margin-inline: -.25rem .75rem; }
 .fgan-size {
     margin-right: auto;
     font-size: .8rem;
