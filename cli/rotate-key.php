@@ -6,7 +6,7 @@
  * @subpackage  System.Fgadminnotes
  *
  * @copyright   (C) 2026 Fero
- * @license     GNU General Public License version 3 or later
+ * @license     GNU General Public License version 2 or later
  */
 
 /**

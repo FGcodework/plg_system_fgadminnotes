@@ -8,7 +8,10 @@ from 1.6.1 on.
 ## [1.7.2] - 2026-12-16
 
 ### Added
-- `CHANGELOG.md` is shipped in the install package; README rewritten in English.
+- `CHANGELOG.md` and `LICENSE.txt` are shipped in the install package; README rewritten in English.
+
+### Changed
+- License aligned with the other FG extensions: GPL-2.0-or-later (was GPL-3.0-or-later).
 
 ### Fixed
 - Payload length is validated before key derivation (at least 64 bytes,

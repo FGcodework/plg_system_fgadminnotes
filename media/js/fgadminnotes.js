@@ -1,6 +1,6 @@
 /**
  * FG Admin Notes - back-end notes modal
- * (C) 2026 Fero - GPLv3
+ * (C) 2026 Fero - GPLv2+
  */
 (() => {
     'use strict';
