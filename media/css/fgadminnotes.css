@@ -545,3 +545,11 @@ body.fgan-open {
 .fgan-history-clear {
     margin: .5rem 0;
 }
+
+/* 1.14.0: a visible note contains text. A coloured underline only - no
+   layout change, and it works in the Atum header as well as for the fixed
+   fallback button. */
+.fgan-trigger.fgan-has-notes {
+    text-decoration: underline 2px #4caf50;
+    text-underline-offset: 4px;
+}

@@ -49,8 +49,14 @@ Changes between versions are listed in [CHANGELOG.md](CHANGELOG.md).
   lists, task lists, headings, quotes, rules) - the stored note is always your plain source text - with a
   **formatting toolbar** for exactly that syntax (see below).
 - **"Shared note changed" dot** on the button when someone else saved the
-  shared note since you last opened it (optional; one small lookup per page,
-  the note is neither read nor decrypted for it).
+  shared note since you last opened it. What you have seen is remembered per
+  user in the database (`#__user_profiles`), so it follows you across
+  browsers and devices.
+- The button is **underlined in green while a visible note contains text**.
+  Dot and underline come from one small lookup per page; no note is read or
+  decrypted for them.
+- Optionally **open the notes after login** - always, or only when someone
+  else changed the shared note since you last saw it.
 - **Download as `.md`** (done in the browser, no server call) and a **size
   counter** against the 1 MB limit, in UTF-8 bytes.
 - **Tab / Shift+Tab** indent Markdown list items and multi-line selections;
@@ -96,7 +102,8 @@ Updates are delivered through Joomla's update system (the manifest registers
 | Groups allowed to edit the shared note | inherit | Empty = same as "User groups"; otherwise a stricter subset. Enforced on the server. |
 | Excluded components | - | Comma-separated `option` values where the button is not shown. |
 | Markdown preview | on | Show the Preview/Edit toggle. |
-| Show a dot when the shared note changed | on | Dot on the button when another user saved the shared note since you last opened it (tracked per browser). |
+| Mark the button when notes exist | on | Green underline on the button while a visible note contains text. |
+| Open notes after login | never | `Never`, `Always`, or `Only when the shared note changed` (someone else saved it since you last opened or saved it). Applies to the first back-end page after a login. |
 | Keyboard shortcut | empty (off) | e.g. `Alt+Shift+N`: at least one of Ctrl/Alt/Shift/Meta plus one letter or digit. Matched on the physical key, so Option works on a Mac. |
 | Button style, icon class, label | full, `icon-pencil-alt`, "Admin Notes" | Appearance of the header button. |
 | Versions to keep per note | 20 | Version history size (0-50, 0 = history off). Also capped at about 8 MB per note. |

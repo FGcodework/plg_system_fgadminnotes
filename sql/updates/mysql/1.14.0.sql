@@ -1,0 +1,4 @@
+-- No DDL change. 1.14.0 keeps the "shared note seen" state per user in
+-- #__user_profiles (key fgadminnotes.sharedSeen) instead of the browser's
+-- localStorage. File present purely to keep #__schemas.version_id in
+-- lockstep with the manifest <version>.

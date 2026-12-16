@@ -5,6 +5,28 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions before 1.3.0 were developed as "Quick Admin Notes"; dates are listed
 from 1.6.1 on.
 
+## [1.14.0] - 2026-12-16
+
+### Added
+- The button is underlined in green while a visible note contains text
+  (setting "Mark the button when notes exist", on by default). It comes from
+  the same single lookup as the change dot; nothing is read or decrypted.
+- Setting "Open notes after login": never (default), always, or only when
+  someone else changed the shared note since you last saw it.
+
+### Changed
+- The "shared note changed" dot no longer relies on the browser's
+  localStorage: the revision each user has seen is stored server-side in
+  `#__user_profiles` (key `fgadminnotes.sharedSeen`), recorded when the notes
+  are loaded or the shared note is saved, and removed with the user and on
+  uninstall. It now follows the user across browsers and devices. Everyone
+  sees the dot once after the update if the shared note was last changed by
+  someone else.
+- An empty note is stored as an empty string instead of the ciphertext of
+  nothing (needed to tell "has text" from "empty" without decrypting).
+  A note emptied before 1.14.0 counts as having text for the button
+  underline until it is saved again.
+
 ## [1.13.0] - 2026-12-16
 
 ### Added

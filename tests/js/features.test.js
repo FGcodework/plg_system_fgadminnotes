@@ -10,7 +10,7 @@ async function boot(extraOpts = {}, seen = null, loadShared = {note: 'S', revisi
   const w = dom.window;
   if (seen !== null) w.localStorage.setItem('fgan-seen-shared-1', seen);
   const opts = Object.assign({ajaxUrl: 'x', token: 'T', showShared: true, showPrivate: true, userId: 1, maxBytes: 1048576,
-    sharedState: null, shortcut: '', text: {sizeTemplate: '{used} / {max}'}}, extraOpts);
+    sharedState: null, shortcut: '', text: {sizeTemplate: '{used} / {max}', metaTemplate: '{name}, {date}', saved: 'Saved'}}, extraOpts);
   w.Joomla = {getOptions: () => opts};
   w.fetch = async () => ({ok: true, status: 200, json: async () => ({success: true, data: [{shared: loadShared, private: {note: '', revision: 0}}]})});
   w.eval(src); await tick();
@@ -40,19 +40,48 @@ test('size counter, export, change dot, Tab indent, shortcut', async () => {
     // decrypt-blocked field: export disabled
     w.close();
 
-    // ---- dot ----
+    // ---- dot (1.14.0: the "seen" revision comes from the server) ----
     const dotVisible = (w) => !w.document.querySelector('.fgan-dot').hidden;
-    w = await boot({sharedState: {revision: 3, modifiedBy: 2}}, null); ok('dot: other user changed, never seen -> visible', dotVisible(w) && !w.document.querySelector('.fgan-dot-text').hidden);
+    const st = (revision, modifiedBy, seen = null) => ({sharedState: {revision, modifiedBy, seen}});
+    w = await boot(st(3, 2), null); ok('dot: other user changed, never seen -> visible', dotVisible(w) && !w.document.querySelector('.fgan-dot-text').hidden);
     w.document.getElementById('fgan-trigger').click(); await tick(200);
-    ok('dot: hidden after opening modal', !dotVisible(w)); ok('dot: seen stored', w.localStorage.getItem('fgan-seen-shared-1') === '3'); w.close();
-    w = await boot({sharedState: {revision: 3, modifiedBy: 2}}, '3'); ok('dot: same revision already seen -> hidden', !dotVisible(w)); w.close();
-    w = await boot({sharedState: {revision: 4, modifiedBy: 2}}, '3'); ok('dot: newer revision -> visible', dotVisible(w)); w.close();
-    w = await boot({sharedState: {revision: 4, modifiedBy: 1}}, '3'); ok('dot: my own change -> hidden', !dotVisible(w)); w.close();
-    w = await boot({sharedState: {revision: 0, modifiedBy: 0}}, null); ok('dot: never edited -> hidden', !dotVisible(w)); w.close();
+    ok('dot: hidden after opening modal', !dotVisible(w)); w.close();
+    w = await boot(st(3, 2, 3), null); ok('dot: same revision already seen (server) -> hidden', !dotVisible(w)); w.close();
+    w = await boot(st(4, 2, 3), null); ok('dot: newer revision -> visible', dotVisible(w)); w.close();
+    w = await boot(st(4, 1, 3), null); ok('dot: my own change -> hidden', !dotVisible(w)); w.close();
+    w = await boot(st(0, 0), null); ok('dot: never edited -> hidden', !dotVisible(w)); w.close();
     w = await boot({sharedState: null}, null); ok('dot: indicator off -> hidden', !dotVisible(w)); w.close();
-    w = await boot({sharedState: {revision: 3, modifiedBy: 2}}, null);
+    w = await boot(st(3, 2), null);
     Object.defineProperty(w, 'localStorage', {get() { throw new Error('blocked'); }});
-    ok('dot: works while storage blocked (no crash)', true); w.close();
+    ok('dot: browser storage is not used at all (blocked storage, still fine)', dotVisible(w)); w.close();
+    w = await boot(st(3, 2), null); w.document.getElementById('fgan-trigger').click(); await tick(200);
+    ok('dot: nothing written to localStorage', w.localStorage.length === 0); w.close();
+
+    // ---- "notes exist" marker on the button ----
+    const marked = (w) => w.document.getElementById('fgan-trigger').classList.contains('fgan-has-notes');
+    w = await boot({hasNotes: true}, null); ok('has-notes: server says yes -> marked', marked(w)); w.close();
+    w = await boot({hasNotes: false}, null); ok('has-notes: server says no -> not marked', !marked(w)); w.close();
+    w = await boot({}, null); ok('has-notes: option absent (older markup) -> not marked', !marked(w)); w.close();
+    w = await boot({hasNotes: false}, null, {note: '', revision: 3});
+    w.document.getElementById('fgan-trigger').click(); await tick(200);
+    const pa = w.document.querySelector('[data-fgan-note="private"]');
+    pa.value = 'text'; pa.dispatchEvent(new w.Event('input', {bubbles: true}));
+    w.document.querySelector('[data-fgan-save="private"]').click(); await tick(300);
+    ok('has-notes: marked after saving text', marked(w));
+    pa.value = ''; pa.dispatchEvent(new w.Event('input', {bubbles: true}));
+    w.document.querySelector('[data-fgan-save="private"]').click(); await tick(300);
+    ok('has-notes: unmarked after saving an empty note', !marked(w)); w.close();
+
+    w = await boot({hasNotes: false}, null); w.document.getElementById('fgan-trigger').click(); await tick(200);
+    ok('has-notes: marked once a load shows text', marked(w)); w.close();
+    w = await boot({hasNotes: false}, null, {note: null, revision: 3, decryptError: true}); w.document.getElementById('fgan-trigger').click(); await tick(200);
+    ok('has-notes: an unreadable note counts as existing', marked(w)); w.close();
+
+    // ---- open after login ----
+    w = await boot({openOnLoad: true}, null); await tick(200);
+    ok('open-after-login: modal open', w.document.getElementById('fgan-modal').hidden === false); w.close();
+    w = await boot({openOnLoad: false}, null); await tick(200);
+    ok('open-after-login: not requested -> closed', w.document.getElementById('fgan-modal').hidden === true); w.close();
 
     // ---- Tab indent ----
     w = await boot(); d = w.document; d.getElementById('fgan-trigger').click(); await tick(200);

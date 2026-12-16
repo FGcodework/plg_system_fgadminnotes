@@ -56,6 +56,24 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
     private const SHARED_USER_ID = 0;
 
     /**
+     * #__user_profiles key holding the shared-note revision a user has last
+     * seen (server side, so it follows the user across browsers).
+     *
+     * @var    string
+     * @since  1.14.0
+     */
+    private const SEEN_PROFILE_KEY = 'fgadminnotes.sharedSeen';
+
+    /**
+     * Session flag: a back-end login just happened, "open after login" may
+     * apply on the next page.
+     *
+     * @var    string
+     * @since  1.14.0
+     */
+    private const LOGIN_FLAG = 'plg_system_fgadminnotes.afterLogin';
+
+    /**
      * HTTP status codes used for our own deliberate, already-safe-to-show
      * validation/permission errors (see onAjaxFgadminnotes()). Every
      * \RuntimeException this plugin throws with one of these codes must
@@ -137,6 +155,7 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
             'onAfterRender'         => 'onAfterRender',
             'onAjaxFgadminnotes'    => 'onAjaxFgadminnotes',
             'onUserAfterDelete'     => 'onUserAfterDelete',
+            'onUserAfterLogin'      => 'onUserAfterLogin',
             // Fired by the Joomla CLI application only, never on web requests.
             ApplicationEvents::BEFORE_EXECUTE => 'registerConsoleCommands',
         ];
@@ -214,6 +233,8 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
             ['core']
         );
 
+        $state = $this->getNotesState();
+
         $doc->addScriptOptions(
             'plg_system_fgadminnotes',
             [
@@ -223,7 +244,9 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
                 'showPrivate' => (bool) $this->params->get('show_private', 1),
                 'userId'      => (int) $this->getApplication()->getIdentity()->id,
                 'maxBytes'    => self::MAX_NOTE_BYTES,
-                'sharedState' => $this->getSharedChangeState(),
+                'sharedState' => $state['sharedState'],
+                'hasNotes'    => $state['hasNotes'],
+                'openOnLoad'  => $state['openOnLoad'],
                 'shortcut'    => $this->getShortcut(),
                 'historyEnabled' => $this->getHistoryLimit() > 0,
                 'autosave'       => (int) $this->params->get('autosave', 0) === 1,
@@ -293,43 +316,182 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
     }
 
     /**
-     * Metadata of the shared note for the "changed by someone else" dot -
-     * revision and last editor only, never the content (nothing is
-     * decrypted). One indexed lookup per back-end page; returns null when the
-     * indicator is off, the shared note is hidden, or anything goes wrong
-     * (a note indicator must never break a page).
+     * What the button needs to know about the notes, from ONE indexed lookup
+     * per back-end page (revision, last editor and whether there is any text
+     * - the content itself is neither read nor decrypted):
+     *  - `sharedState`: revision / last editor / the revision this user has
+     *    seen, for the "changed by someone else" dot (null when that dot is
+     *    off or the shared note is hidden);
+     *  - `hasNotes`: at least one visible note contains text;
+     *  - `openOnLoad`: open the modal now (setting "open after login").
+     * Anything going wrong yields "nothing to show" - an indicator must never
+     * break a page.
      *
-     * @return  array{revision: int, modifiedBy: int}|null
+     * @return  array{sharedState: array|null, hasNotes: bool, openOnLoad: bool}
      *
-     * @since   1.9.0
+     * @since   1.14.0
      */
-    private function getSharedChangeState(): ?array
+    private function getNotesState(): array
     {
-        if (!(int) $this->params->get('show_shared', 1) || !(int) $this->params->get('show_change_indicator', 1)) {
-            return null;
+        $none = ['sharedState' => null, 'hasNotes' => false, 'openOnLoad' => false];
+
+        $app        = $this->getApplication();
+        $userId     = (int) $app->getIdentity()->id;
+        $showShared = (int) $this->params->get('show_shared', 1) === 1;
+        $showOwn    = (int) $this->params->get('show_private', 1) === 1;
+        $mode       = (int) $this->params->get('open_after_login', 0);
+
+        // The flag is consumed by the first page that renders the plugin.
+        $session   = $app->getSession();
+        $afterLogin = (bool) $session->get(self::LOGIN_FLAG, false);
+
+        if ($afterLogin) {
+            $session->clear(self::LOGIN_FLAG);
+        }
+
+        $wantDot   = $showShared && (int) $this->params->get('show_change_indicator', 1) === 1;
+        $wantHas   = (int) $this->params->get('notes_indicator', 1) === 1;
+        $needState = $wantDot || $wantHas || ($afterLogin && $mode === 2);
+
+        if (!$needState) {
+            return ['sharedState' => null, 'hasNotes' => false, 'openOnLoad' => $afterLogin && $mode === 1];
         }
 
         try {
             $db    = $this->getDatabase();
-            $owner = self::SHARED_USER_ID;
             $query = $db->getQuery(true)
-                ->select($db->quoteName(['revision', 'modified_by']))
+                ->select([
+                    $db->quoteName('user_id'),
+                    $db->quoteName('revision'),
+                    $db->quoteName('modified_by'),
+                    'LENGTH(' . $db->quoteName('note') . ') AS ' . $db->quoteName('len'),
+                ])
                 ->from($db->quoteName('#__fgadminnotes'))
-                ->where($db->quoteName('user_id') . ' = :ownerId')
-                ->bind(':ownerId', $owner, ParameterType::INTEGER);
+                ->where($db->quoteName('user_id') . ' IN (' . self::SHARED_USER_ID . ', ' . $userId . ')');
 
-            $row = $db->setQuery($query)->loadObject();
+            $rows = $db->setQuery($query)->loadObjectList('user_id');
+            $seen = $this->getSeenRevision($userId);
         } catch (\Throwable $e) {
             $this->logUnexpectedError($e);
 
-            return null;
+            return $none;
         }
 
-        if ($row === null) {
-            return null;
+        $shared = $rows[self::SHARED_USER_ID] ?? null;
+        $own    = $rows[$userId] ?? null;
+
+        $sharedState = null;
+        $changed     = false;
+
+        if ($showShared && $shared !== null) {
+            $sharedState = [
+                'revision'   => (int) $shared->revision,
+                'modifiedBy' => (int) $shared->modified_by,
+                'seen'       => $seen,
+            ];
+
+            $changed = $sharedState['revision'] > 0
+                && $sharedState['modifiedBy'] !== $userId
+                && $sharedState['seen'] !== $sharedState['revision'];
         }
 
-        return ['revision' => (int) $row->revision, 'modifiedBy' => (int) $row->modified_by];
+        $hasNotes = $wantHas && (
+            ($showShared && $shared !== null && (int) $shared->len > 0)
+            || ($showOwn && $own !== null && (int) $own->len > 0)
+        );
+
+        return [
+            'sharedState' => $wantDot ? $sharedState : null,
+            'hasNotes'    => $hasNotes,
+            'openOnLoad'  => $afterLogin && ($mode === 1 || ($mode === 2 && $changed)),
+        ];
+    }
+
+    /**
+     * The shared-note revision this user has seen (null = never).
+     *
+     * @param   integer  $userId  The user.
+     *
+     * @return  integer|null
+     *
+     * @since   1.14.0
+     */
+    private function getSeenRevision(int $userId): ?int
+    {
+        $db    = $this->getDatabase();
+        $key   = self::SEEN_PROFILE_KEY;
+        $query = $db->getQuery(true)
+            ->select($db->quoteName('profile_value'))
+            ->from($db->quoteName('#__user_profiles'))
+            ->where($db->quoteName('user_id') . ' = :userId')
+            ->where($db->quoteName('profile_key') . ' = :key')
+            ->bind(':userId', $userId, ParameterType::INTEGER)
+            ->bind(':key', $key);
+
+        $value = $db->setQuery($query)->loadResult();
+
+        return ($value === null || !ctype_digit((string) $value)) ? null : (int) $value;
+    }
+
+    /**
+     * Remember that the user has seen this revision of the shared note.
+     * Best effort: never makes loading or saving fail.
+     *
+     * @param   integer  $userId    The user.
+     * @param   integer  $revision  The revision seen.
+     *
+     * @return  void
+     *
+     * @since   1.14.0
+     */
+    private function setSeenRevision(int $userId, int $revision): void
+    {
+        if ($userId <= 0 || $revision <= 0) {
+            return;
+        }
+
+        try {
+            if ($this->getSeenRevision($userId) === $revision) {
+                return;
+            }
+
+            $db    = $this->getDatabase();
+            $value = $db->quote((string) $revision);
+
+            // (user_id, profile_key) is unique: one row per user. Plain
+            // quoted values on purpose - a query cast to string loses its
+            // bound parameters (see attemptSaveNote()); $userId and
+            // $revision are integers.
+            $db->setQuery(
+                'INSERT INTO ' . $db->quoteName('#__user_profiles')
+                . ' (' . $db->quoteName('user_id') . ', ' . $db->quoteName('profile_key') . ', ' . $db->quoteName('profile_value') . ', ' . $db->quoteName('ordering') . ')'
+                . ' VALUES (' . (int) $userId . ', ' . $db->quote(self::SEEN_PROFILE_KEY) . ', ' . $value . ', 0)'
+                . ' ON DUPLICATE KEY UPDATE ' . $db->quoteName('profile_value') . ' = ' . $value
+            )->execute();
+        } catch (\Throwable $e) {
+            $this->logUnexpectedError($e);
+        }
+    }
+
+    /**
+     * Back-end login succeeded: remember it so the next page can open the
+     * notes (setting "open after login"). Nothing else happens here.
+     *
+     * @param   EventInterface  $event  The event.
+     *
+     * @return  void
+     *
+     * @since   1.14.0
+     */
+    public function onUserAfterLogin(EventInterface $event): void
+    {
+        $app = $this->getApplication();
+
+        if (!$app->isClient('administrator') || (int) $this->params->get('open_after_login', 0) === 0) {
+            return;
+        }
+
+        $app->getSession()->set(self::LOGIN_FLAG, true);
     }
 
     /**
@@ -510,6 +672,16 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
 
         try {
             $db = $this->getDatabase();
+
+            $key   = self::SEEN_PROFILE_KEY;
+            $query = $db->getQuery(true)
+                ->delete($db->quoteName('#__user_profiles'))
+                ->where($db->quoteName('user_id') . ' = :userId')
+                ->where($db->quoteName('profile_key') . ' = :key')
+                ->bind(':userId', $userId, ParameterType::INTEGER)
+                ->bind(':key', $key);
+
+            $db->setQuery($query)->execute();
 
             foreach (['#__fgadminnotes', '#__fgadminnotes_revisions'] as $table) {
                 $query = $db->getQuery(true)
@@ -847,6 +1019,9 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
 
         if ((int) $this->params->get('show_shared', 1) === 1) {
             $result['shared'] = $this->readNote(self::SHARED_USER_ID);
+
+            // Opening the notes = the current shared revision has been seen.
+            $this->setSeenRevision($userId, (int) $result['shared']['revision']);
         }
 
         if ((int) $this->params->get('show_private', 1) === 1) {
@@ -1010,7 +1185,10 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
             $ownerId = self::SHARED_USER_ID;
         }
 
-        $encrypt = (int) $this->params->get('encrypt', 1) === 1;
+        // An empty note is stored as an empty string, not as ciphertext of
+        // nothing: "does this note contain text?" is then a plain length
+        // check (button indicator) and there is nothing to protect anyway.
+        $encrypt = (int) $this->params->get('encrypt', 1) === 1 && $note !== '';
         $stored  = $encrypt ? $this->encrypt($note, $ownerId) : $note;
 
         $db  = $this->getDatabase();
@@ -1027,7 +1205,13 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
 
         for ($attempt = 1; $attempt <= $maxAttempts; $attempt++) {
             try {
-                return $this->attemptSaveNote($db, $type, $ownerId, $userId, $clientRevision, $stored, $encrypt, $note, $forceArchive);
+                $result = $this->attemptSaveNote($db, $type, $ownerId, $userId, $clientRevision, $stored, $encrypt, $note, $forceArchive);
+
+                if ($ownerId === self::SHARED_USER_ID && !empty($result['saved'])) {
+                    $this->setSeenRevision($userId, (int) $result['revision']);
+                }
+
+                return $result;
             } catch (\Throwable $e) {
                 // Not only MySQLi: see isTransientDbError().
                 if (!self::isTransientDbError($e) || $attempt === $maxAttempts) {

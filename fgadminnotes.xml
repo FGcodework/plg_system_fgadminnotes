@@ -6,7 +6,7 @@
     <copyright>(C) 2026 Fero</copyright>
     <license>GNU General Public License version 2 or later; see LICENSE</license>
     <authorEmail>ferino@atlas.sk</authorEmail>
-    <version>1.13.0</version>
+    <version>1.14.0</version>
     <description>PLG_SYSTEM_FGADMINNOTES_XML_DESCRIPTION</description>
 
     <namespace path="src">FG\Plugin\System\Fgadminnotes</namespace>
@@ -120,6 +120,32 @@
                     >
                     <option value="0">JNO</option>
                     <option value="1">JYES</option>
+                </field>
+
+                <field
+                    name="notes_indicator"
+                    type="radio"
+                    label="PLG_SYSTEM_FGADMINNOTES_NOTES_INDICATOR_LABEL"
+                    description="PLG_SYSTEM_FGADMINNOTES_NOTES_INDICATOR_DESC"
+                    layout="joomla.form.field.radio.switcher"
+                    default="1"
+                    filter="integer"
+                    >
+                    <option value="0">JNO</option>
+                    <option value="1">JYES</option>
+                </field>
+
+                <field
+                    name="open_after_login"
+                    type="list"
+                    label="PLG_SYSTEM_FGADMINNOTES_OPEN_AFTER_LOGIN_LABEL"
+                    description="PLG_SYSTEM_FGADMINNOTES_OPEN_AFTER_LOGIN_DESC"
+                    default="0"
+                    filter="integer"
+                    >
+                    <option value="0">PLG_SYSTEM_FGADMINNOTES_OPEN_AFTER_LOGIN_OFF</option>
+                    <option value="1">PLG_SYSTEM_FGADMINNOTES_OPEN_AFTER_LOGIN_ALWAYS</option>
+                    <option value="2">PLG_SYSTEM_FGADMINNOTES_OPEN_AFTER_LOGIN_CHANGED</option>
                 </field>
 
                 <field

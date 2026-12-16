@@ -728,17 +728,8 @@
             setTimeout(() => URL.revokeObjectURL(url), 1000);
         };
 
-        const seenKey = `fgan-seen-shared-${options.userId}`;
         const dot = trigger.querySelector('.fgan-dot');
         const dotText = trigger.querySelector('.fgan-dot-text');
-
-        const readSeen = () => {
-            try {
-                return window.localStorage.getItem(seenKey);
-            } catch (e) {
-                return null;
-            }
-        };
 
         const setDot = (visible) => {
             if (dot) {
@@ -751,21 +742,42 @@
         };
 
         // Opening the modal (or saving the note yourself) counts as "seen".
-        const markSharedSeen = (rev) => {
-            try {
-                window.localStorage.setItem(seenKey, String(rev));
-            } catch (e) {
-                // storage unavailable: the dot just stays until the next change
-            }
-
+        // The server records it (per user, in the database) as part of the
+        // load/save request itself; here only the dot is hidden.
+        const markSharedSeen = () => {
             setDot(false);
         };
 
         const state = options.sharedState;
 
-        if (state && state.revision > 0 && state.modifiedBy !== options.userId && readSeen() !== String(state.revision)) {
+        if (state && state.revision > 0 && state.modifiedBy !== options.userId && state.seen !== state.revision) {
             setDot(true);
         }
+
+        // "Notes exist" marker on the button: the server's answer on page
+        // load; once the notes have been loaded or saved here, what is in the
+        // fields (an unreadable note counts as existing).
+        const setHasNotes = (has) => {
+            trigger.classList.toggle('fgan-has-notes', !!has);
+        };
+
+        const syncHasNotes = () => {
+            if (options.hasNotes === undefined) {
+                return;
+            }
+
+            let has = false;
+
+            modal.querySelectorAll('.fgan-textarea[data-fgan-note]').forEach((el) => {
+                if (el.value !== '' || decryptBlocked[el.dataset.fganNote]) {
+                    has = true;
+                }
+            });
+
+            setHasNotes(has);
+        };
+
+        setHasNotes(options.hasNotes);
 
         const loadNotes = () => {
             const textareas = modal.querySelectorAll('.fgan-textarea[data-fgan-note]');
@@ -848,9 +860,10 @@
                     });
 
                     ['shared', 'private'].forEach(refreshTools);
+                    syncHasNotes();
 
                     if (result && result.shared) {
-                        markSharedSeen(result.shared.revision || 0);
+                        markSharedSeen();
                     }
                 })
                 .catch((err) => {
@@ -1013,6 +1026,7 @@
                     }
 
                     refreshTools(type);
+                    syncHasNotes();
 
                     // New version(s) may have been archived by this save.
                     refreshHistory(type);
@@ -1023,7 +1037,7 @@
                     }
 
                     if (type === 'shared') {
-                        markSharedSeen(revision[type]);
+                        markSharedSeen();
                     }
 
                     setMeta(type, result && result.modified, result && result.modifiedBy);
@@ -1925,6 +1939,12 @@
             e.preventDefault();
             e.returnValue = '';
         });
+
+        // Setting "Open notes after login": the server asks for it once, on
+        // the first page after a back-end login.
+        if (options.openOnLoad) {
+            openModal();
+        }
     };
 
     if (document.readyState === 'loading') {
