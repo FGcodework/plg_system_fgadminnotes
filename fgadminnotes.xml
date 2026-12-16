@@ -6,7 +6,7 @@
     <copyright>(C) 2026 Fero</copyright>
     <license>GNU General Public License version 2 or later; see LICENSE</license>
     <authorEmail>ferino@atlas.sk</authorEmail>
-    <version>1.14.2</version>
+    <version>1.14.3</version>
     <description>PLG_SYSTEM_FGADMINNOTES_XML_DESCRIPTION</description>
 
     <namespace path="src">FG\Plugin\System\Fgadminnotes</namespace>

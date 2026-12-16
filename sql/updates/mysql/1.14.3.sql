@@ -1,0 +1,2 @@
+-- No database change in 1.14.3 (history list styling only). File present to
+-- keep #__schemas.version_id in lockstep with the manifest <version>.

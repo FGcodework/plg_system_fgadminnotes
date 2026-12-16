@@ -5,6 +5,12 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions before 1.3.0 were developed as "Quick Admin Notes"; dates are listed
 from 1.6.1 on.
 
+## [1.14.3] - 2026-12-16
+
+### Changed
+- Version history list is a striped ("zebra") table: alternating row
+  backgrounds in a bordered box instead of separator lines.
+
 ## [1.14.2] - 2026-12-16
 
 ### Changed

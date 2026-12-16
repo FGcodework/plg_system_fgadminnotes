@@ -509,12 +509,26 @@ body.fgan-open {
     grid-template-areas: "head actions" "preview actions";
     column-gap: .75rem;
     align-items: center;
-    padding: .4rem 0;
-    border-bottom: 1px solid rgba(0, 0, 0, .08);
+    padding: .4rem .6rem;
 }
 
-.fgan-history-item:last-child {
-    border-bottom: 0;
+/* zebra rows */
+.fgan-history-item:nth-child(odd) {
+    background: rgba(0, 0, 0, .045);
+}
+
+.fgan-history-item:nth-child(even) {
+    background: rgba(255, 255, 255, .6);
+}
+
+.fgan-history-list {
+    border: 1px solid rgba(0, 0, 0, .1);
+    border-radius: .25rem;
+    overflow: hidden;
+}
+
+.fgan-history-list:empty {
+    display: none;
 }
 
 .fgan-history-head {
