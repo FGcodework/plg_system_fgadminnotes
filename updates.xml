@@ -12,7 +12,7 @@
         <downloads>
             <downloadurl type="full" format="zip">https://github.com/FGcodework/plg_system_fgadminnotes/releases/download/v1.7.2/plg_system_fgadminnotes_v1.7.2.zip</downloadurl>
         </downloads>
-        <sha256>37f5ad3bae714d6ff930fc8329fdf3003a89aa6eb2e4edde18bf2a6b559e1e5e</sha256>
+        <sha256>5afd48d3bdb28d131ed78865503a08826b138eb60b6c9deb0842f23acf726348</sha256>
         <targetplatform name="joomla" version="6\..*"/>
         <php_minimum>8.3</php_minimum>
         <maintainer>Fero</maintainer>
