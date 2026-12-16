@@ -213,6 +213,33 @@
     padding-inline-start: 1.5rem;
 }
 
+/* Task list items ("- [ ] text"): the checkbox replaces the bullet. */
+.fgan-preview li.fgan-task {
+    list-style: none;
+    margin-inline-start: -1.25rem;
+}
+
+.fgan-preview .fgan-task label {
+    display: inline;
+    cursor: pointer;
+}
+
+.fgan-preview .fgan-task-box {
+    margin-inline-end: .5rem;
+    vertical-align: middle;
+    cursor: pointer;
+}
+
+.fgan-preview .fgan-task-box:disabled,
+.fgan-preview .fgan-task-box:disabled + .fgan-task-text {
+    cursor: default;
+}
+
+.fgan-preview .fgan-task-box:checked + .fgan-task-text {
+    text-decoration: line-through;
+    opacity: .65;
+}
+
 .fgan-meta {
     margin: .4rem 0 0;
     font-size: .8rem;

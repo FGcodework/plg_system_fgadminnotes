@@ -39,8 +39,8 @@ Changes between versions are listed in [CHANGELOG.md](CHANGELOG.md).
   the modal asks before closing with unsaved changes, and the browser warns
   when you leave the page.
 - "Last edited by {name}, {date}" under every note.
-- Optional **Markdown preview** (bold, italic, code, links, lists, headings,
-  quotes) - the stored note is always your plain source text - with a
+- Optional **Markdown preview** (bold, italic, code, links, lists, task
+  lists, headings, quotes) - the stored note is always your plain source text - with a
   **formatting toolbar** for exactly that syntax (see below).
 - **"Shared note changed" dot** on the button when someone else saved the
   shared note since you last opened it (optional; one small lookup per page,
@@ -99,14 +99,20 @@ Updates are delivered through Joomla's update system (the manifest registers
 
 Supported syntax: `**bold**` / `__bold__`, `*italic*` / `_italic_`,
 `` `code` ``, `[text](url)` (http, https and mailto only), `- ` / `* ` bullet
-lists, `1. ` numbered lists, `#` / `##` / `###` headings (rendered as h4-h6),
-`> ` quotes, and paragraphs separated by a blank line. The source is
+lists, `- [ ]` / `- [x]` task lists, `1. ` numbered lists, `#` / `##` / `###`
+headings (rendered as h4-h6), `> ` quotes, and paragraphs. Blocks are
+recognised line by line, so a quote, list or heading directly under a line of
+text works without a blank line around it. The source is
 HTML-escaped first and only a small fixed set of tags is produced, so note
 content can never become executable HTML.
 
+In the preview, task items are real checkboxes: ticking one rewrites that line
+of the note (`[ ]` ↔ `[x]`) and marks the note as changed, so it still has to
+be saved. They are disabled when the note is read-only.
+
 The toolbar above an editable note has buttons for bold, italic, code, link,
-heading, bulleted list, numbered list and quote (`Ctrl/Cmd+B`, `+I`, `+K` for
-bold, italic and link). It works on the selection, and a second click undoes
+heading, bulleted list, numbered list, task list and quote (`Ctrl/Cmd+B`, `+I`,
+`+K` for bold, italic and link). It works on the selection, and a second click undoes
 the formatting: inline buttons wrap or unwrap the selection (with a
 placeholder when nothing is selected), the heading button cycles `#` → `##` →
 `###` → none, and the list/quote buttons add or remove the prefix on every
@@ -225,12 +231,21 @@ malformed input) need only PHPUnit 9+, not Joomla:
 phpunit
 ```
 
+The browser-side code (Markdown renderer, toolbar, task lists, counter,
+export, change dot, shortcuts) has tests that run the real script against the
+real modal markup in jsdom - see `tests/js/README.md`:
+
+```
+npm install
+npm test
+```
+
 `tests/fixtures/golden-payloads.json` holds payloads captured from earlier
 releases; if a refactoring ever stops them decrypting, existing notes on real
 sites would become unreadable.
 
 The install ZIP contains only what the manifest lists plus `CHANGELOG.md`;
-`tests/`, `phpunit.xml.dist`, this README and the git files are development
+`tests/`, `phpunit.xml.dist`, `package.json`, this README and the git files are development
 files (see `.gitattributes`).
 
 ## License

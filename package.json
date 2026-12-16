@@ -1,0 +1,15 @@
+{
+  "name": "plg_system_fgadminnotes-tests",
+  "private": true,
+  "description": "Client-side tests for FG Admin Notes (development only, not part of the installable plugin).",
+  "license": "GPL-2.0-or-later",
+  "scripts": {
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "jsdom": "^26.1.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

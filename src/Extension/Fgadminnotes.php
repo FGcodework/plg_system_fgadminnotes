@@ -1471,6 +1471,7 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
             'heading' => ['fa-heading', 'PLG_SYSTEM_FGADMINNOTES_FMT_HEADING'],
             'ul'      => ['fa-list-ul', 'PLG_SYSTEM_FGADMINNOTES_FMT_UL'],
             'ol'      => ['fa-list-ol', 'PLG_SYSTEM_FGADMINNOTES_FMT_OL'],
+            'task'    => ['fa-list-check', 'PLG_SYSTEM_FGADMINNOTES_FMT_TASK'],
             'quote'   => ['fa-quote-right', 'PLG_SYSTEM_FGADMINNOTES_FMT_QUOTE'],
         ];
 

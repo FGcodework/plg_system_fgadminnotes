@@ -5,6 +5,18 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions before 1.3.0 were developed as "Quick Admin Notes"; dates are listed
 from 1.6.1 on.
 
+## [1.11.0] - 2026-12-16
+
+### Added
+- Task lists: `- [ ] text` / `- [x] text` render as checkboxes in the preview.
+  Ticking one rewrites that line of the note and marks it as changed (it still
+  has to be saved); the boxes are disabled for a read-only note. New toolbar
+  button for them; the bulleted-list button converts a task into a plain
+  bullet instead of just stripping it.
+- Automated browser-side tests (`tests/js`, jsdom, `npm test`) for the
+  Markdown renderer, toolbar, task lists, counter, export, change dot and
+  shortcuts. Development only - not part of the install ZIP.
+
 ## [1.10.4] - 2026-12-16
 
 ### Fixed

@@ -11,7 +11,8 @@
     // source text the user typed; this only ever builds a throwaway HTML
     // string for display). Supports: **bold**/__bold__, *italic*/_italic_,
     // `code`, [text](url) links (http/https/mailto only), "- "/"* " bullet
-    // lists, "1. " numbered lists, "# ".."### " headings, "> " quotes, and
+    // lists, "- [ ] " / "- [x] " task lists (clickable checkboxes), "1. "
+    // numbered lists, "# ".."### " headings, "> " quotes, and
     // blank-line-separated paragraphs.
     //
     // Security: the ENTIRE source is HTML-escaped first, before any
@@ -81,13 +82,20 @@
     // exactly what the toolbar produces - still renders as such, without
     // needing a blank line around it. A blank line always ends the current
     // group. The input is already HTML-escaped, so a literal '>' is "&gt;".
-    const classifyLine = (line) => {
+    const classifyLine = (line, index) => {
         if (/^&gt;/.test(line)) {
             return { type: 'quote', text: line.replace(/^&gt;\s?/, '') };
         }
 
         if (/^[-*]\s+/.test(line)) {
-            return { type: 'ul', text: line.replace(/^[-*]\s+/, '') };
+            const rest = line.replace(/^[-*]\s+/, '');
+            // Task item: "- [ ] text" / "- [x] text". `line` is the index
+            // of the source line, so a click in the preview can flip it.
+            const task = rest.match(/^\[([ xX])\](?:\s+(.*))?$/);
+
+            return task
+                ? { type: 'ul', task: true, checked: task[1] !== ' ', text: task[2] || '', line: index }
+                : { type: 'ul', text: rest };
         }
 
         if (/^\d+\.\s+/.test(line)) {
@@ -106,21 +114,36 @@
         return { type: 'p', text: line };
     };
 
-    const renderGroup = (type, items) => {
+    const renderItem = (item, interactive) => {
+        if (!item.task) {
+            return `<li>${renderInline(item.text)}</li>`;
+        }
+
+        // Only hardcoded attributes plus an integer line number: nothing
+        // from the note itself reaches an attribute.
+        return '<li class="fgan-task"><label>'
+            + `<input type="checkbox" class="fgan-task-box" data-fgan-line="${item.line}"`
+            + `${item.checked ? ' checked' : ''}${interactive ? '' : ' disabled'}>`
+            + `<span class="fgan-task-text">${renderInline(item.text)}</span></label></li>`;
+    };
+
+    const renderGroup = (type, items, interactive) => {
         switch (type) {
             case 'quote':
-                return `<blockquote>${items.map(renderInline).join('<br>')}</blockquote>`;
+                return `<blockquote>${items.map((i) => renderInline(i.text)).join('<br>')}</blockquote>`;
             case 'ul':
-                return `<ul>${items.map((t) => `<li>${renderInline(t)}</li>`).join('')}</ul>`;
+                return `<ul>${items.map((i) => renderItem(i, interactive)).join('')}</ul>`;
             case 'ol':
-                return `<ol>${items.map((t) => `<li>${renderInline(t)}</li>`).join('')}</ol>`;
+                return `<ol>${items.map((i) => `<li>${renderInline(i.text)}</li>`).join('')}</ol>`;
             default:
                 // Plain paragraph: single newlines within it become <br>.
-                return `<p>${items.map(renderInline).join('<br>')}</p>`;
+                return `<p>${items.map((i) => renderInline(i.text)).join('<br>')}</p>`;
         }
     };
 
-    const renderMarkdown = (source) => {
+    // `interactive` = the task checkboxes may be clicked (the field is
+    // editable); otherwise they render disabled.
+    const renderMarkdown = (source, interactive = false) => {
         const escaped = escapeHtml(source);
         const out = [];
         let type = null;
@@ -128,14 +151,14 @@
 
         const flush = () => {
             if (type !== null && items.length) {
-                out.push(renderGroup(type, items));
+                out.push(renderGroup(type, items, interactive));
             }
 
             type = null;
             items = [];
         };
 
-        escaped.split('\n').forEach((raw) => {
+        escaped.split('\n').forEach((raw, index) => {
             const line = raw.replace(/\r$/, '');
 
             if (!line.trim()) {
@@ -143,7 +166,7 @@
                 return;
             }
 
-            const info = classifyLine(line);
+            const info = classifyLine(line, index);
 
             if (info.type === 'heading') {
                 flush();
@@ -156,7 +179,7 @@
                 type = info.type;
             }
 
-            items.push(info.text);
+            items.push(info);
         });
 
         flush();
@@ -256,9 +279,11 @@
         return { rs: s, re: e, rep: `[${sel}](${url})`, selStart: urlStart, selEnd: urlStart + url.length };
     };
 
-    const FMT_BLOCK = /^([ \t]*)(?:#{1,6}[ \t]+|[-*+][ \t]+|\d+[.)][ \t]+|>[ \t]*)/;
+    const FMT_BLOCK = /^([ \t]*)(?:#{1,6}[ \t]+|[-*+][ \t]+(?:\[[ xX]\](?:[ \t]+|$))?|\d+[.)][ \t]+|>[ \t]*)/;
     const FMT_HAS = {
-        ul: /^[ \t]*[-*+][ \t]+/,
+        // A task item is not a plain bullet: the bullet button converts it.
+        ul: /^[ \t]*[-*+][ \t]+(?!\[[ xX]\](?:[ \t]|$))/,
+        task: /^[ \t]*[-*+][ \t]+\[[ xX]\](?:[ \t]|$)/,
         ol: /^[ \t]*\d+[.)][ \t]+/,
         quote: /^[ \t]*>/
     };
@@ -309,6 +334,10 @@
 
             if (kind === 'ol') {
                 return `${indent}${n}. ${rest}`;
+            }
+
+            if (kind === 'task') {
+                return `${indent}- [ ] ${rest}`;
             }
 
             if (kind === 'quote') {
@@ -1151,7 +1180,7 @@
                 // Render whatever is currently in the field right now -
                 // including any not-yet-saved edits, since previewing what
                 // you're about to save is the whole point.
-                preview.innerHTML = renderMarkdown(textarea.value);
+                preview.innerHTML = renderMarkdown(textarea.value, !textarea.readOnly && !decryptBlocked[type]);
                 textarea.hidden = true;
                 preview.hidden = false;
                 btn.setAttribute('aria-pressed', 'true');
@@ -1291,6 +1320,48 @@
                     hideConflict(type);
                     saveNote(type, false);
                 }
+            }
+        });
+
+        // Ticking a task checkbox in the preview rewrites that one source
+        // line ("[ ]" <-> "[x]") in the textarea and re-renders. The field
+        // is hidden while previewing, so the value is assigned directly and
+        // an input event keeps dirty tracking and the size counter honest.
+        modal.addEventListener('change', (e) => {
+            const box = e.target.closest ? e.target.closest('.fgan-task-box') : null;
+            const preview = box ? box.closest('[data-fgan-preview]') : null;
+
+            if (!preview) {
+                return;
+            }
+
+            const type = preview.dataset.fganPreview;
+            const textarea = modal.querySelector(`[data-fgan-note="${type}"]`);
+
+            if (!textarea) {
+                return;
+            }
+
+            const index = Number(box.dataset.fganLine);
+            const lines = textarea.value.split('\n');
+            const m = !textarea.readOnly && !decryptBlocked[type] && lines[index] !== undefined
+                ? lines[index].match(/^([-*]\s+\[)([ xX])(\].*)$/)
+                : null;
+
+            if (m) {
+                lines[index] = m[1] + (box.checked ? 'x' : ' ') + m[3];
+                textarea.value = lines.join('\n');
+                textarea.dispatchEvent(new Event('input', { bubbles: true }));
+            }
+
+            // Re-render in every case: it also puts a box back that could
+            // not be applied (read-only field, or a line that has changed).
+            preview.innerHTML = renderMarkdown(textarea.value, !textarea.readOnly && !decryptBlocked[type]);
+
+            const again = preview.querySelector(`[data-fgan-line="${index}"]`);
+
+            if (again) {
+                again.focus();
             }
         });
 
