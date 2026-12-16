@@ -40,7 +40,8 @@ Changes between versions are listed in [CHANGELOG.md](CHANGELOG.md).
   when you leave the page.
 - "Last edited by {name}, {date}" under every note.
 - Optional **Markdown preview** (bold, italic, code, links, lists, headings,
-  quotes) - the stored note is always your plain source text.
+  quotes) - the stored note is always your plain source text - with a
+  **formatting toolbar** for exactly that syntax (see below).
 - **"Shared note changed" dot** on the button when someone else saved the
   shared note since you last opened it (optional; one small lookup per page,
   the note is neither read nor decrypted for it).
@@ -94,7 +95,7 @@ Updates are delivered through Joomla's update system (the manifest registers
 | Button style, icon class, label | full, `icon-pencil-alt`, "Admin Notes" | Appearance of the header button. |
 | Max. saves per window / Window (seconds) | 20 / 60 | Per-user save rate limit; max 0 disables it. |
 
-## Markdown preview
+## Markdown preview and toolbar
 
 Supported syntax: `**bold**` / `__bold__`, `*italic*` / `_italic_`,
 `` `code` ``, `[text](url)` (http, https and mailto only), `- ` / `* ` bullet
@@ -102,6 +103,17 @@ lists, `1. ` numbered lists, `#` / `##` / `###` headings (rendered as h4-h6),
 `> ` quotes, and paragraphs separated by a blank line. The source is
 HTML-escaped first and only a small fixed set of tags is produced, so note
 content can never become executable HTML.
+
+The toolbar above an editable note has buttons for bold, italic, code, link,
+heading, bulleted list, numbered list and quote (`Ctrl/Cmd+B`, `+I`, `+K` for
+bold, italic and link). It works on the selection, and a second click undoes
+the formatting: inline buttons wrap or unwrap the selection (with a
+placeholder when nothing is selected), the heading button cycles `#` → `##` →
+`###` → none, and the list/quote buttons add or remove the prefix on every
+selected line. Edits go through the browser's own undo stack (`Ctrl+Z`). The
+toolbar is a single Tab stop (arrow keys move between the buttons), is disabled
+while previewing or when the field is read-only, and is shown only when the
+Markdown preview option is on.
 
 ## Security notes
 

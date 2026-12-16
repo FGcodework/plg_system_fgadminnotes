@@ -123,6 +123,193 @@
         return escaped.split(/\n{2,}/).map(renderBlock).filter(Boolean).join('\n');
     };
 
+    // --- Markdown formatting helpers (1.10.0) ---------------------------
+    // Pure functions: they never touch the DOM. Each returns the one edit
+    // needed - replace value[rs..re) with `rep`, then select
+    // [selStart..selEnd) of the NEW value - so the caller can apply it with
+    // the browser's own undo stack.
+
+    const FMT_WRAP = { bold: '**', italic: '*', code: '`' };
+
+    const fmtWrap = (value, start, end, marker, placeholder) => {
+        const m = marker.length;
+        let s = start;
+        let e = end;
+
+        // Whitespace stays outside the markers ("**bold **" is not bold).
+        while (s < e && /\s/.test(value[s])) {
+            s++;
+        }
+
+        while (e > s && /\s/.test(value[e - 1])) {
+            e--;
+        }
+
+        const sel = value.slice(s, e);
+
+        if (sel === '') {
+            return {
+                rs: start,
+                re: start,
+                rep: marker + placeholder + marker,
+                selStart: start + m,
+                selEnd: start + m + placeholder.length
+            };
+        }
+
+        // Toggle off: markers right around the selection...
+        const single = marker === '*';
+        const around = s - m >= 0
+            && value.slice(s - m, s) === marker
+            && value.slice(e, e + m) === marker
+            // ...but "*x*" inside "**x**" is bold, not italic
+            && !(single && (value[s - 2] === '*' || value[e + m] === '*'));
+
+        if (around) {
+            return { rs: s - m, re: e + m, rep: sel, selStart: s - m, selEnd: s - m + sel.length };
+        }
+
+        // ...or markers inside the selection itself.
+        if (sel.length >= 2 * m && sel.startsWith(marker) && sel.endsWith(marker) && !(single && sel.startsWith('**'))) {
+            const inner = sel.slice(m, sel.length - m);
+
+            return { rs: s, re: e, rep: inner, selStart: s, selEnd: s + inner.length };
+        }
+
+        return { rs: s, re: e, rep: marker + sel + marker, selStart: s + m, selEnd: s + m + sel.length };
+    };
+
+    const fmtLink = (value, start, end, placeholder) => {
+        let s = start;
+        let e = end;
+
+        while (s < e && /\s/.test(value[s])) {
+            s++;
+        }
+
+        while (e > s && /\s/.test(value[e - 1])) {
+            e--;
+        }
+
+        const sel = value.slice(s, e);
+        const url = 'https://';
+
+        if (sel === '') {
+            return {
+                rs: start,
+                re: start,
+                rep: `[${placeholder}](${url})`,
+                selStart: start + 1,
+                selEnd: start + 1 + placeholder.length
+            };
+        }
+
+        if (/^(?:https?:\/\/|mailto:)\S+$/i.test(sel)) {
+            // A URL is selected: it becomes the target, the text is a placeholder.
+            return { rs: s, re: e, rep: `[${placeholder}](${sel})`, selStart: s + 1, selEnd: s + 1 + placeholder.length };
+        }
+
+        // Plain text is selected: it becomes the link text, caret goes to the URL.
+        const urlStart = s + 1 + sel.length + 2;
+
+        return { rs: s, re: e, rep: `[${sel}](${url})`, selStart: urlStart, selEnd: urlStart + url.length };
+    };
+
+    const FMT_BLOCK = /^([ \t]*)(?:#{1,6}[ \t]+|[-*+][ \t]+|\d+[.)][ \t]+|>[ \t]*)/;
+    const FMT_HAS = {
+        ul: /^[ \t]*[-*+][ \t]+/,
+        ol: /^[ \t]*\d+[.)][ \t]+/,
+        quote: /^[ \t]*>/
+    };
+
+    const fmtLines = (value, start, end, kind) => {
+        const lineStart = value.lastIndexOf('\n', start - 1) + 1;
+        const lastChar = (end > start && value[end - 1] === '\n') ? end - 1 : end;
+        let lineEnd = value.indexOf('\n', lastChar);
+
+        if (lineEnd === -1) {
+            lineEnd = value.length;
+        }
+
+        const lines = value.slice(lineStart, lineEnd).split('\n');
+        const single = lines.length === 1;
+        // Blank lines are skipped in a multi-line block, but a lone blank
+        // line is exactly where someone wants to start a list/heading/quote.
+        const targets = lines.filter((line) => single || line.trim() !== '');
+        const remove = kind !== 'heading' && targets.length > 0 && targets.every((line) => FMT_HAS[kind].test(line));
+
+        let nextLevel = 0;
+
+        if (kind === 'heading') {
+            const m = targets.length ? targets[0].match(/^[ \t]*(#{1,6})[ \t]+/) : null;
+            const current = m ? m[1].length : 0;
+            nextLevel = current >= 3 ? 0 : current + 1;
+        }
+
+        let n = 0;
+        const out = lines.map((line) => {
+            if (!single && line.trim() === '') {
+                return line;
+            }
+
+            const body = line.replace(FMT_BLOCK, '$1');
+            const indent = body.match(/^[ \t]*/)[0];
+            const rest = body.slice(indent.length);
+
+            if (remove) {
+                return body;
+            }
+
+            n++;
+
+            if (kind === 'ul') {
+                return `${indent}- ${rest}`;
+            }
+
+            if (kind === 'ol') {
+                return `${indent}${n}. ${rest}`;
+            }
+
+            if (kind === 'quote') {
+                return `${indent}> ${rest}`;
+            }
+
+            return nextLevel ? `${'#'.repeat(nextLevel)} ${rest}` : rest;
+        });
+
+        const rep = out.join('\n');
+
+        if (start === end) {
+            const caret = Math.max(lineStart, start + (out[0].length - lines[0].length));
+
+            return { rs: lineStart, re: lineEnd, rep, selStart: caret, selEnd: caret };
+        }
+
+        return { rs: lineStart, re: lineEnd, rep, selStart: lineStart, selEnd: lineStart + rep.length };
+    };
+
+    // Replace value[rs..re) of a textarea. execCommand keeps the browser's
+    // native undo stack; fall back to a plain assignment (plus an input
+    // event so dirty tracking still sees it) where it is unavailable.
+    const replaceRange = (area, rs, re, rep) => {
+        const value = area.value;
+        const expected = value.slice(0, rs) + rep + value.slice(re);
+        let done = false;
+
+        area.setSelectionRange(rs, re);
+
+        try {
+            done = document.execCommand('insertText', false, rep);
+        } catch (err) {
+            done = false;
+        }
+
+        if (!done || area.value !== expected) {
+            area.value = expected;
+            area.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+    };
+
     const init = () => {
         const options = Joomla.getOptions('plg_system_fgadminnotes');
 
@@ -382,6 +569,52 @@
                 // by a decrypt error is deliberately blank.
                 exportBtn.disabled = used === 0 || decryptBlocked[type];
             }
+
+            syncToolbar(type);
+        };
+
+        // Formatting toolbar: usable only while the textarea itself is
+        // editable and visible (not read-only, not showing the preview, not
+        // blocked by a decrypt error).
+        const syncToolbar = (type) => {
+            const textarea = modal.querySelector(`[data-fgan-note="${type}"]`);
+            const toolbar = modal.querySelector(`[data-fgan-fmt-toolbar="${type}"]`);
+
+            if (!textarea || !toolbar) {
+                return;
+            }
+
+            const off = textarea.readOnly || textarea.hidden || decryptBlocked[type];
+
+            toolbar.querySelectorAll('[data-fgan-fmt]').forEach((btn) => {
+                btn.disabled = off;
+            });
+        };
+
+        const applyFormat = (type, kind) => {
+            const area = modal.querySelector(`[data-fgan-note="${type}"]`);
+
+            if (!area || area.readOnly || area.hidden || decryptBlocked[type]) {
+                return;
+            }
+
+            const t = options.text.fmt || {};
+            const value = area.value;
+            const start = area.selectionStart;
+            const end = area.selectionEnd;
+            let edit;
+
+            if (FMT_WRAP[kind]) {
+                edit = fmtWrap(value, start, end, FMT_WRAP[kind], t[kind] || kind);
+            } else if (kind === 'link') {
+                edit = fmtLink(value, start, end, t.link || 'link');
+            } else {
+                edit = fmtLines(value, start, end, kind);
+            }
+
+            area.focus();
+            replaceRange(area, edit.rs, edit.re, edit.rep);
+            area.setSelectionRange(edit.selStart, edit.selEnd);
         };
 
         const exportNote = (type) => {
@@ -547,6 +780,8 @@
                             el.readOnly = false;
                         }
                     });
+
+                    ['shared', 'private'].forEach(syncToolbar);
                 });
         };
 
@@ -848,6 +1083,8 @@
                 btn.setAttribute('aria-pressed', 'false');
                 btn.textContent = options.text.previewToggle;
             }
+
+            syncToolbar(type);
         };
 
         // Switches a note panel between its editable textarea and a
@@ -878,6 +1115,7 @@
                 preview.hidden = false;
                 btn.setAttribute('aria-pressed', 'true');
                 btn.textContent = options.text.previewToggleEdit;
+                syncToolbar(type);
             }
         };
 
@@ -970,6 +1208,7 @@
                 // hand: a view-only field must never be made writable here.
                 if (textarea && textarea.dataset.fganViewOnly !== '1') {
                     textarea.readOnly = false;
+                    syncToolbar(type);
                     textarea.focus();
                 }
                 return;
@@ -1023,11 +1262,72 @@
         });
 
         modal.addEventListener('click', (e) => {
+            const fmtBtn = e.target.closest('[data-fgan-fmt]');
+
+            if (fmtBtn && !fmtBtn.disabled) {
+                applyFormat(fmtBtn.closest('[data-fgan-fmt-toolbar]').dataset.fganFmtToolbar, fmtBtn.dataset.fganFmt);
+                return;
+            }
+
             const exportBtn = e.target.closest('[data-fgan-export]');
 
             if (exportBtn && !exportBtn.disabled) {
                 exportNote(exportBtn.dataset.fganExport);
             }
+        });
+
+        // Toolbar keyboard support: roving tabindex (one Tab stop for the
+        // whole toolbar), Left/Right/Home/End move between the buttons.
+        modal.addEventListener('keydown', (e) => {
+            const toolbar = e.target.closest ? e.target.closest('[data-fgan-fmt-toolbar]') : null;
+
+            if (!toolbar || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) {
+                return;
+            }
+
+            const buttons = Array.from(toolbar.querySelectorAll('[data-fgan-fmt]:not([disabled])'));
+            const index = buttons.indexOf(document.activeElement);
+
+            if (index === -1) {
+                return;
+            }
+
+            let next = index;
+
+            if (e.key === 'ArrowLeft') {
+                next = (index - 1 + buttons.length) % buttons.length;
+            } else if (e.key === 'ArrowRight') {
+                next = (index + 1) % buttons.length;
+            } else if (e.key === 'Home') {
+                next = 0;
+            } else {
+                next = buttons.length - 1;
+            }
+
+            e.preventDefault();
+            toolbar.querySelectorAll('[data-fgan-fmt]').forEach((btn) => btn.setAttribute('tabindex', '-1'));
+            buttons[next].setAttribute('tabindex', '0');
+            buttons[next].focus();
+        });
+
+        // Ctrl/Cmd+B, +I, +K inside a note, when the toolbar exists.
+        modal.addEventListener('keydown', (e) => {
+            const area = e.target;
+
+            if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey
+                || !area || !area.matches || !area.matches('.fgan-textarea[data-fgan-note]')) {
+                return;
+            }
+
+            const kind = { b: 'bold', i: 'italic', k: 'link' }[(e.key || '').toLowerCase()];
+            const type = area.dataset.fganNote;
+
+            if (!kind || !modal.querySelector(`[data-fgan-fmt-toolbar="${type}"]`)) {
+                return;
+            }
+
+            e.preventDefault();
+            applyFormat(type, kind);
         });
 
         // Tab / Shift+Tab indent Markdown list items (and any multi-line
@@ -1083,24 +1383,7 @@
                 return next;
             }).join('\n');
 
-            const expected = value.slice(0, lineStart) + changed + value.slice(lineEnd);
-
-            // execCommand keeps the browser's native undo stack; fall back to
-            // a plain assignment where it is unavailable or declined.
-            area.setSelectionRange(lineStart, lineEnd);
-
-            let done = false;
-
-            try {
-                done = document.execCommand('insertText', false, changed);
-            } catch (err) {
-                done = false;
-            }
-
-            if (!done || area.value !== expected) {
-                area.value = expected;
-                area.dispatchEvent(new Event('input', { bubbles: true }));
-            }
+            replaceRange(area, lineStart, lineEnd, changed);
 
             const newStart = Math.max(lineStart, selStart + firstDelta);
             area.setSelectionRange(newStart, Math.max(newStart, selEnd + totalDelta));

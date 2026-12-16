@@ -185,6 +185,12 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
                 'sharedState' => $this->getSharedChangeState(),
                 'shortcut'    => $this->getShortcut(),
                 'text'        => [
+                    'fmt'           => [
+                        'bold'   => Text::_('PLG_SYSTEM_FGADMINNOTES_FMT_PLACEHOLDER_BOLD'),
+                        'italic' => Text::_('PLG_SYSTEM_FGADMINNOTES_FMT_PLACEHOLDER_ITALIC'),
+                        'code'   => Text::_('PLG_SYSTEM_FGADMINNOTES_FMT_PLACEHOLDER_CODE'),
+                        'link'   => Text::_('PLG_SYSTEM_FGADMINNOTES_FMT_PLACEHOLDER_LINK'),
+                    ],
                     'sizeTemplate'  => Text::_('PLG_SYSTEM_FGADMINNOTES_JS_SIZE_TEMPLATE'),
                     'saved'         => Text::_('PLG_SYSTEM_FGADMINNOTES_JS_SAVED'),
                     'saveError'     => Text::_('PLG_SYSTEM_FGADMINNOTES_JS_SAVE_ERROR'),
@@ -1415,6 +1421,50 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
     }
 
     /**
+     * Markdown formatting toolbar for one editable note. Only rendered when
+     * the Markdown option is on; the JS wraps/prefixes the selection (the
+     * buttons never do anything server-side). A WAI-ARIA toolbar: one Tab
+     * stop, arrow keys move between the buttons.
+     *
+     * @param   string  $type  'shared' or 'private'.
+     *
+     * @return  string
+     *
+     * @since   1.10.0
+     */
+    private function getFormatToolbarMarkup(string $type): string
+    {
+        if ((int) $this->params->get('markdown_preview', 1) !== 1) {
+            return '';
+        }
+
+        $items = [
+            'bold'    => ['fa-bold', 'PLG_SYSTEM_FGADMINNOTES_FMT_BOLD'],
+            'italic'  => ['fa-italic', 'PLG_SYSTEM_FGADMINNOTES_FMT_ITALIC'],
+            'code'    => ['fa-code', 'PLG_SYSTEM_FGADMINNOTES_FMT_CODE'],
+            'link'    => ['fa-link', 'PLG_SYSTEM_FGADMINNOTES_FMT_LINK'],
+            'heading' => ['fa-heading', 'PLG_SYSTEM_FGADMINNOTES_FMT_HEADING'],
+            'ul'      => ['fa-list-ul', 'PLG_SYSTEM_FGADMINNOTES_FMT_UL'],
+            'ol'      => ['fa-list-ol', 'PLG_SYSTEM_FGADMINNOTES_FMT_OL'],
+            'quote'   => ['fa-quote-right', 'PLG_SYSTEM_FGADMINNOTES_FMT_QUOTE'],
+        ];
+
+        $html = '<div class="fgan-format-toolbar" role="toolbar" data-fgan-fmt-toolbar="' . $type . '" '
+            . 'aria-controls="fgan-note-' . $type . '" aria-label="' . Text::_('PLG_SYSTEM_FGADMINNOTES_FMT_TOOLBAR', true) . '">';
+        $first = true;
+
+        foreach ($items as $kind => [$icon, $label]) {
+            $text = Text::_($label, true);
+            $html .= '<button type="button" class="btn btn-outline-secondary btn-sm fgan-fmt" data-fgan-fmt="' . $kind . '" '
+                . 'tabindex="' . ($first ? '0' : '-1') . '" title="' . $text . '" aria-label="' . $text . '">'
+                . '<span class="fa-solid ' . $icon . '" aria-hidden="true"></span></button>';
+            $first = false;
+        }
+
+        return $html . '</div>';
+    }
+
+    /**
      * Size counter + "download as .md" button for one panel footer. Purely
      * client-side (the text is already in the browser); the JS fills the
      * counter and enables/disables the button.
@@ -1665,6 +1715,7 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
                 . $this->getDecryptErrorMarkup('shared', $canEditShared)
                 . $this->getConflictMarkup('shared')
                 . '<label for="fgan-note-shared" class="visually-hidden">' . Text::_('PLG_SYSTEM_FGADMINNOTES_TAB_SHARED') . '</label>'
+                . ($canEditShared ? $this->getFormatToolbarMarkup('shared') : '')
                 . '<textarea id="fgan-note-shared" class="fgan-textarea" data-fgan-note="shared" rows="10" placeholder="'
                 . Text::_('PLG_SYSTEM_FGADMINNOTES_PLACEHOLDER_SHARED', true) . '"' . $textareaAttrs . '></textarea>'
                 . $this->getPreviewContainerMarkup('shared')
@@ -1686,6 +1737,7 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
                 . $this->getDecryptErrorMarkup('private')
                 . $this->getConflictMarkup('private')
                 . '<label for="fgan-note-private" class="visually-hidden">' . Text::_('PLG_SYSTEM_FGADMINNOTES_TAB_PRIVATE') . '</label>'
+                . $this->getFormatToolbarMarkup('private')
                 . '<textarea id="fgan-note-private" class="fgan-textarea" data-fgan-note="private" rows="10" placeholder="'
                 . Text::_('PLG_SYSTEM_FGADMINNOTES_PLACEHOLDER_PRIVATE', true) . '"></textarea>'
                 . $this->getPreviewContainerMarkup('private')

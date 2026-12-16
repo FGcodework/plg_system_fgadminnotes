@@ -408,3 +408,12 @@ body.fgan-open {
 }
 .fgan-size.fgan-size-warn { opacity: 1; color: #b45309; }
 .fgan-size.fgan-size-over { opacity: 1; color: #b91c1c; font-weight: 600; }
+
+/* 1.10.0: Markdown formatting toolbar */
+.fgan-format-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .25rem;
+    margin-bottom: .4rem;
+}
+.fgan-format-toolbar .fgan-fmt { min-width: 2rem; }

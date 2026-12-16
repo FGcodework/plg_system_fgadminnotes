@@ -5,6 +5,18 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions before 1.3.0 were developed as "Quick Admin Notes"; dates are listed
 from 1.6.1 on.
 
+## [1.10.0] - 2026-12-16
+
+### Added
+- Markdown formatting toolbar (bold, italic, code, link, heading, bulleted
+  list, numbered list, quote) above editable notes, shown when the Markdown
+  option is on. Toggles formatting on the selection, `Ctrl/Cmd+B/I/K`, one Tab
+  stop with arrow-key navigation, undo-friendly, disabled in preview and for
+  read-only or undecryptable fields.
+
+### Changed
+- Tab indentation and the toolbar share one text-replace helper.
+
 ## [1.9.0] - 2026-12-16
 
 ### Added
