@@ -7,12 +7,12 @@
         <type>plugin</type>
         <folder>system</folder>
         <client>administrator</client>
-        <version>1.7.3</version>
+        <version>1.8.0</version>
         <infourl title="FG Admin Notes">https://github.com/FGcodework/plg_system_fgadminnotes</infourl>
         <downloads>
-            <downloadurl type="full" format="zip">https://github.com/FGcodework/plg_system_fgadminnotes/releases/download/v1.7.3/plg_system_fgadminnotes_v1.7.3.zip</downloadurl>
+            <downloadurl type="full" format="zip">https://github.com/FGcodework/plg_system_fgadminnotes/releases/download/v1.8.0/plg_system_fgadminnotes_v1.8.0.zip</downloadurl>
         </downloads>
-        <sha256>aeb0c39c8fee7a046f17b77df3a7e3c5d62d6ed28bada1da4468ad9ad3a551da</sha256>
+        <sha256>8fbb644a9d9891dcdac0ed42ab28c4e68dca898bfc110ac9475c3dc519723182</sha256>
         <targetplatform name="joomla" version="6\..*"/>
         <php_minimum>8.3</php_minimum>
         <maintainer>Fero</maintainer>

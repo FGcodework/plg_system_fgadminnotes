@@ -5,6 +5,18 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions before 1.3.0 were developed as "Quick Admin Notes"; dates are listed
 from 1.6.1 on.
 
+## [1.8.0] - 2026-12-16
+
+### Changed
+- CLI key rotation is now a native Joomla console command:
+  `php cli/joomla.php fgadminnotes:rotate-key`. The plugin registers it on the
+  CLI application, so Joomla does the bootstrapping and the hand-written
+  bootstrap script is gone. The terminal-restoring hidden prompt, piped stdin,
+  `--old-secret` and the 0/1/2 exit codes are kept.
+
+### Removed
+- `cli/rotate-key.php` (use the command above).
+
 ## [1.7.3] - 2026-12-16
 
 ### Added

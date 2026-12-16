@@ -132,8 +132,8 @@ your notes), define a dedicated key. Lookup order:
 3. the Joomla `secret` (default)
 
 **The web back-end and the CLI must see the same key.** The back-end loads
-`administrator/defines.php`, the CLI script loads `defines.php` from the
-Joomla root, and an environment variable set for PHP-FPM / Apache is not
+`administrator/defines.php`, Joomla's CLI (`cli/joomla.php`) loads `defines.php`
+from the Joomla root, and an environment variable set for PHP-FPM / Apache is not
 automatically present in your shell. If they differ, a CLI rotation would
 re-encrypt under the wrong key. The CLI prints the key source it uses.
 
@@ -154,16 +154,20 @@ sent only in the POST body and cleared from the field afterwards.
 **On the command line:**
 
 ```
-php plugins/system/fgadminnotes/cli/rotate-key.php
+php cli/joomla.php fgadminnotes:rotate-key
 ```
 
-You are asked for the old secret with hidden input. `--old-secret="..."` is
-available for scripts, but it can end up in your shell history. Exit codes:
-`0` success, `1` error (rolled back), `2` nothing could be decrypted with the
-given secret (usually the wrong old secret).
+The command is registered by the plugin itself (it must be enabled), so Joomla
+does the bootstrapping. You are asked for the old secret with hidden input.
+It can also be piped on stdin (`echo "..." | php cli/joomla.php
+fgadminnotes:rotate-key`) or given as `--old-secret="..."`, which can end up in
+your shell history. Exit codes: `0` success, `1` error (rolled back), `2`
+nothing could be decrypted with the given secret (usually the wrong old
+secret).
 
-> The CLI script follows the bootstrap of Joomla's own `cli/joomla.php` and its
-> secret prompt is tested, but it has not been run against a live Joomla
+> The command is tested against the real `symfony/console` and
+> `joomla-framework/console` (hidden prompt, Ctrl+C restoring the terminal,
+> piped stdin, exit codes, rollback) but has not been run inside a live Joomla
 > installation. Try it first on a copy of the database.
 
 ## Technical overview
@@ -175,7 +179,8 @@ given secret (usually the wrong old secret).
 - `src/Extension/NoteCipher.php` - encryption, with no Joomla dependency.
 - `src/Extension/NoteDecryptionException.php`.
 - `media/js`, `media/css` - modal logic and styles (prefix `fgan-`).
-- `cli/rotate-key.php` - command-line key rotation.
+- `src/Console/RotateKeyCommand.php` - the `fgadminnotes:rotate-key` console
+  command, registered by the plugin on the CLI application's `BEFORE_EXECUTE`.
 - `sql/` - install, uninstall and per-version update files. Every release has a
   matching file in `sql/updates/mysql/` (comment-only when there is no schema
   change) so `#__schemas` stays in step with the manifest version.

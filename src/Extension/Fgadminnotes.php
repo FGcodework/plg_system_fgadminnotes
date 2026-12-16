@@ -12,6 +12,8 @@ namespace FG\Plugin\System\Fgadminnotes\Extension;
 
 \defined('_JEXEC') or die;
 
+use FG\Plugin\System\Fgadminnotes\Console\RotateKeyCommand;
+use Joomla\Application\ApplicationEvents;
 use Joomla\CMS\Cache\CacheControllerFactoryAwareTrait;
 use Joomla\CMS\Event\Application\AfterRenderEvent;
 use Joomla\CMS\Event\Application\BeforeCompileHeadEvent;
@@ -23,6 +25,8 @@ use Joomla\CMS\Plugin\CMSPlugin;
 use Joomla\CMS\Session\Session;
 use Joomla\Database\DatabaseAwareTrait;
 use Joomla\Database\ParameterType;
+use Joomla\Console\Application as ConsoleApp;
+use Joomla\Event\EventInterface;
 use Joomla\Event\SubscriberInterface;
 
 /**
@@ -90,7 +94,28 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
             'onAfterRender'         => 'onAfterRender',
             'onAjaxFgadminnotes'    => 'onAjaxFgadminnotes',
             'onUserAfterDelete'     => 'onUserAfterDelete',
+            // Fired by the Joomla CLI application only, never on web requests.
+            ApplicationEvents::BEFORE_EXECUTE => 'registerConsoleCommands',
         ];
+    }
+
+    /**
+     * Register `fgadminnotes:rotate-key` with Joomla's console application
+     * (php cli/joomla.php fgadminnotes:rotate-key).
+     *
+     * @param   EventInterface  $event  The application event.
+     *
+     * @return  void
+     *
+     * @since   1.8.0
+     */
+    public function registerConsoleCommands(EventInterface $event): void
+    {
+        $app = \method_exists($event, 'getApplication') ? $event->getApplication() : $this->getApplication();
+
+        if ($app instanceof ConsoleApp) {
+            $app->addCommand(new RotateKeyCommand($this));
+        }
     }
 
     /**
