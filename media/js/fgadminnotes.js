@@ -75,52 +75,93 @@
         return out.replace(/\uE000(\d+)\uE001/g, (m, i) => stash[Number(i)]);
     };
 
-    const renderBlock = (block) => {
-        const trimmed = block.trim();
-
-        if (!trimmed) {
-            return '';
+    // Block parsing is line based (1.10.4): every line is classified on its
+    // own, and consecutive lines of the same kind are merged into one element.
+    // So a quote, list or heading placed directly under a line of text -
+    // exactly what the toolbar produces - still renders as such, without
+    // needing a blank line around it. A blank line always ends the current
+    // group. The input is already HTML-escaped, so a literal '>' is "&gt;".
+    const classifyLine = (line) => {
+        if (/^&gt;/.test(line)) {
+            return { type: 'quote', text: line.replace(/^&gt;\s?/, '') };
         }
 
-        const lines = trimmed.split('\n');
-
-        // Heading: a single-line block starting with 1-3 '#' + a space.
-        // Mapped to h4-h6 (not h1-h3) so it never outranks the modal's own
-        // <h2> title or the admin page's own heading structure.
-        if (lines.length === 1) {
-            const heading = lines[0].match(/^(#{1,3})\s+(.*)$/);
-            if (heading) {
-                const level = heading[1].length + 3;
-                return `<h${level}>${renderInline(heading[2])}</h${level}>`;
-            }
+        if (/^[-*]\s+/.test(line)) {
+            return { type: 'ul', text: line.replace(/^[-*]\s+/, '') };
         }
 
-        // Blockquote: every line starts with "&gt;" (a literal '>' becomes
-        // this once escapeHtml() has already run over the whole source).
-        if (lines.every((l) => /^&gt;\s?/.test(l))) {
-            const content = lines.map((l) => renderInline(l.replace(/^&gt;\s?/, ''))).join('<br>');
-            return `<blockquote>${content}</blockquote>`;
+        if (/^\d+\.\s+/.test(line)) {
+            return { type: 'ol', text: line.replace(/^\d+\.\s+/, '') };
         }
 
-        // Unordered list: every line starts with "- " or "* ".
-        if (lines.every((l) => /^[-*]\s+/.test(l))) {
-            const items = lines.map((l) => `<li>${renderInline(l.replace(/^[-*]\s+/, ''))}</li>`).join('');
-            return `<ul>${items}</ul>`;
+        // Heading: 1-3 '#' + a space, one line. Mapped to h4-h6 (not h1-h3)
+        // so it never outranks the modal's own <h2> title or the admin
+        // page's own heading structure.
+        const heading = line.match(/^(#{1,3})\s+(.*)$/);
+
+        if (heading) {
+            return { type: 'heading', level: heading[1].length + 3, text: heading[2] };
         }
 
-        // Ordered list: every line starts with "N. ".
-        if (lines.every((l) => /^\d+\.\s+/.test(l))) {
-            const items = lines.map((l) => `<li>${renderInline(l.replace(/^\d+\.\s+/, ''))}</li>`).join('');
-            return `<ol>${items}</ol>`;
-        }
+        return { type: 'p', text: line };
+    };
 
-        // Plain paragraph: single newlines within the block become <br>.
-        return `<p>${lines.map(renderInline).join('<br>')}</p>`;
+    const renderGroup = (type, items) => {
+        switch (type) {
+            case 'quote':
+                return `<blockquote>${items.map(renderInline).join('<br>')}</blockquote>`;
+            case 'ul':
+                return `<ul>${items.map((t) => `<li>${renderInline(t)}</li>`).join('')}</ul>`;
+            case 'ol':
+                return `<ol>${items.map((t) => `<li>${renderInline(t)}</li>`).join('')}</ol>`;
+            default:
+                // Plain paragraph: single newlines within it become <br>.
+                return `<p>${items.map(renderInline).join('<br>')}</p>`;
+        }
     };
 
     const renderMarkdown = (source) => {
         const escaped = escapeHtml(source);
-        return escaped.split(/\n{2,}/).map(renderBlock).filter(Boolean).join('\n');
+        const out = [];
+        let type = null;
+        let items = [];
+
+        const flush = () => {
+            if (type !== null && items.length) {
+                out.push(renderGroup(type, items));
+            }
+
+            type = null;
+            items = [];
+        };
+
+        escaped.split('\n').forEach((raw) => {
+            const line = raw.replace(/\r$/, '');
+
+            if (!line.trim()) {
+                flush();
+                return;
+            }
+
+            const info = classifyLine(line);
+
+            if (info.type === 'heading') {
+                flush();
+                out.push(`<h${info.level}>${renderInline(info.text)}</h${info.level}>`);
+                return;
+            }
+
+            if (info.type !== type) {
+                flush();
+                type = info.type;
+            }
+
+            items.push(info.text);
+        });
+
+        flush();
+
+        return out.join('\n');
     };
 
     // --- Markdown formatting helpers (1.10.0) ---------------------------

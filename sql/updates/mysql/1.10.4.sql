@@ -1,0 +1,2 @@
+-- No DDL change - client-side Markdown preview fix. File present purely to
+-- keep #__schemas.version_id in lockstep with the manifest <version>.

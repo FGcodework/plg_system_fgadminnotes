@@ -5,6 +5,15 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions before 1.3.0 were developed as "Quick Admin Notes"; dates are listed
 from 1.6.1 on.
 
+## [1.10.4] - 2026-12-16
+
+### Fixed
+- Markdown preview: a quote, list or heading written directly under a line of
+  text (no blank line in between) was shown as plain text with a literal `>`,
+  `-` or `#`. Blocks are now recognised line by line, so the toolbar buttons
+  render correctly wherever they are used. Lines after a quote are no longer
+  swallowed into it.
+
 ## [1.10.3] - 2026-12-16
 
 ### Fixed
