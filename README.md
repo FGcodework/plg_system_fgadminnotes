@@ -52,8 +52,8 @@ Changes between versions are listed in [CHANGELOG.md](CHANGELOG.md).
   shared note since you last opened it. What you have seen is remembered per
   user in the database (`#__user_profiles`), so it follows you across
   browsers and devices.
-- The button is **underlined in green while a visible note contains text**.
-  Dot and underline come from one small lookup per page; no note is read or
+- The button shows a **green badge while a visible note contains text**.
+  Dot and badge come from one small lookup per page; no note is read or
   decrypted for them.
 - Optionally **open the notes after login** - always, or only when someone
   else changed the shared note since you last saw it.
@@ -102,7 +102,7 @@ Updates are delivered through Joomla's update system (the manifest registers
 | Groups allowed to edit the shared note | inherit | Empty = same as "User groups"; otherwise a stricter subset. Enforced on the server. |
 | Excluded components | - | Comma-separated `option` values where the button is not shown. |
 | Markdown preview | on | Show the Preview/Edit toggle. |
-| Mark the button when notes exist | on | Green underline on the button while a visible note contains text. |
+| Mark the button when notes exist | on | Green badge on the button while a visible note contains text. |
 | Open notes after login | never | `Never`, `Always`, or `Only when the shared note changed` (someone else saved it since you last opened or saved it). Applies to the first back-end page after a login. |
 | Keyboard shortcut | empty (off) | e.g. `Alt+Shift+N`: at least one of Ctrl/Alt/Shift/Meta plus one letter or digit. Matched on the physical key, so Option works on a Mac. |
 | Button style, icon class, label | full, `icon-pencil-alt`, "Admin Notes" | Appearance of the header button. |

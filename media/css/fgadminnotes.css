@@ -546,10 +546,33 @@ body.fgan-open {
     margin: .5rem 0;
 }
 
-/* 1.14.0: a visible note contains text. A coloured underline only - no
-   layout change, and it works in the Atum header as well as for the fixed
-   fallback button. */
-.fgan-trigger.fgan-has-notes {
-    text-decoration: underline 2px #4caf50;
-    text-underline-offset: 4px;
+/* 1.14.0: a visible note contains text - a small green badge on the icon
+   circle (like a presence indicator), same white ring as the change dot.
+   Styles without an icon get the badge after the text instead. No layout
+   change either way. */
+.fgan-trigger.fgan-has-notes .header-item-icon {
+    position: relative;
+}
+
+.fgan-trigger.fgan-has-notes .header-item-icon::after,
+.fgan-trigger.fgan-has-notes:not(:has(.header-item-icon)) .header-item-text::after {
+    content: "";
+    box-sizing: border-box;
+    width: .6rem;
+    height: .6rem;
+    border-radius: 50%;
+    background: #3ecf6b;
+    box-shadow: 0 0 0 2px #fff;
+    pointer-events: none;
+}
+
+.fgan-trigger.fgan-has-notes .header-item-icon::after {
+    position: absolute;
+    right: -2px;
+    bottom: -2px;
+}
+
+.fgan-trigger.fgan-has-notes:not(:has(.header-item-icon)) .header-item-text::after {
+    display: inline-block;
+    margin-inline-start: .45rem;
 }
