@@ -440,6 +440,14 @@
         const saveRequestId = { shared: 0, private: 0 };
         const saveAbortControllers = { shared: null, private: null };
 
+        // 1.13.0: the next save must archive the state it replaces even if
+        // the same person saved a moment ago (first save after a restore
+        // from the history, and "overwrite anyway"); a "Save & Close" asked
+        // for while an autosave is still in flight; the autosave timers.
+        const forceArchive = { shared: false, private: false };
+        const closeWhenDone = { shared: false, private: false };
+        const autosaveTimers = { shared: null, private: null };
+
         // Distinguishes a genuine, server-provided error message (always
         // safe to show directly - see onAjaxFgadminnotes()'s sanitizing
         // try/catch on the PHP side) from a raw HTTP-level failure where
@@ -919,12 +927,15 @@
             }
         };
 
-        const saveNote = (type, closeAfter = false) => {
+        const saveNote = (type, closeAfter = false, auto = false) => {
             const textarea = modal.querySelector(`[data-fgan-note="${type}"]`);
 
             if (!textarea) {
                 return;
             }
+
+            window.clearTimeout(autosaveTimers[type]);
+            autosaveTimers[type] = null;
 
             // Never let two save requests for the same field race each
             // other. Buttons are disabled below for the normal click path,
@@ -933,6 +944,12 @@
             // this type is already in flight - the extra trigger is simply
             // ignored; the user can act again once the current save settles.
             if (savePending[type]) {
+                // A "Save & Close" that arrives while an (auto)save is already
+                // running is remembered and honoured when that save succeeds.
+                if (closeAfter) {
+                    closeWhenDone[type] = true;
+                }
+
                 return;
             }
 
@@ -948,15 +965,25 @@
 
             const myRequestId = ++saveRequestId[type];
             savePending[type] = true;
-            setSaveButtonsDisabled(type, true);
 
-            setStatus(type, options.text.loading);
+            // An autosave stays quiet while it runs (no flickering buttons
+            // or "Loading..." under the user's hands).
+            if (!auto) {
+                setSaveButtonsDisabled(type, true);
+                setStatus(type, options.text.loading);
+            }
+
+            // What this request carries: the user may keep typing while it
+            // is in flight, and that text is NOT saved by it.
+            const sentValue = textarea.value;
+            const sentArchive = forceArchive[type];
 
             ajax({
                 task: 'save',
                 type,
-                note: textarea.value,
-                revision: String(revision[type] || 0)
+                note: sentValue,
+                revision: String(revision[type] || 0),
+                archive: sentArchive ? '1' : '0'
             }, controller.signal)
                 .then((data) => {
                     // A newer save for this type has since started (should
@@ -978,18 +1005,31 @@
                     }
 
                     hideConflict(type);
-                    dirty[type] = false;
+                    dirty[type] = textarea.value !== sentValue;
                     revision[type] = (result && result.revision) || revision[type];
+
+                    if (sentArchive) {
+                        forceArchive[type] = false;
+                    }
+
                     refreshTools(type);
+
+                    // New version(s) may have been archived by this save.
+                    refreshHistory(type);
+
+                    // Typing continued while the request was in flight.
+                    if (dirty[type]) {
+                        scheduleAutosave(type);
+                    }
 
                     if (type === 'shared') {
                         markSharedSeen(revision[type]);
                     }
 
                     setMeta(type, result && result.modified, result && result.modifiedBy);
-                    setStatus(type, options.text.saved, 'fgan-success');
+                    setStatus(type, auto ? options.text.autosaved : options.text.saved, 'fgan-success');
 
-                    if (closeAfter) {
+                    if (closeAfter || closeWhenDone[type]) {
                         // Close only after a successful save; dirty flag is
                         // already cleared, so no "unsaved changes" prompt.
                         setTimeout(() => closeModal(), 150);
@@ -1017,8 +1057,220 @@
                     }
 
                     savePending[type] = false;
+                    closeWhenDone[type] = false;
                     setSaveButtonsDisabled(type, false);
                 });
+        };
+
+        // --- 1.13.0: version history ---
+        const hText = options.text.history || {};
+        const historyBox = (type) => modal.querySelector(`[data-fgan-history="${type}"]`);
+
+        const historyItem = (type, v) => {
+            const li = document.createElement('li');
+            li.className = 'fgan-history-item';
+
+            const head = document.createElement('div');
+            head.className = 'fgan-history-head';
+
+            const when = document.createElement('span');
+            when.className = 'fgan-history-when';
+            when.textContent = formatMeta(hText.itemTemplate || '{name}, {date}', v.modifiedBy || '?', v.modified) || '';
+            head.appendChild(when);
+
+            const size = document.createElement('span');
+            size.className = 'fgan-history-size';
+            size.textContent = v.decryptError ? '' : formatBytes(v.bytes);
+            head.appendChild(size);
+            li.appendChild(head);
+
+            const preview = document.createElement('p');
+            preview.className = 'fgan-history-preview';
+
+            if (v.decryptError) {
+                preview.textContent = hText.unreadable || '';
+            } else if (v.bytes === 0) {
+                preview.textContent = hText.emptyVersion || '';
+            } else {
+                preview.textContent = v.bytes > v.preview.length ? `${v.preview}...` : v.preview;
+            }
+
+            li.appendChild(preview);
+
+            const actions = document.createElement('div');
+            actions.className = 'fgan-history-actions';
+
+            const mkButton = (cls, label, attr) => {
+                const b = document.createElement('button');
+                b.type = 'button';
+                b.className = `btn btn-sm ${cls}`;
+                b.textContent = label;
+                b.setAttribute(attr, String(v.id));
+                b.dataset.fganHistoryType = type;
+                return b;
+            };
+
+            if (!v.decryptError) {
+                actions.appendChild(mkButton('btn-secondary', hText.restore || 'Restore', 'data-fgan-history-restore'));
+            }
+
+            actions.appendChild(mkButton('btn-outline-danger', hText.delete || 'Delete', 'data-fgan-history-delete'));
+            li.appendChild(actions);
+
+            return li;
+        };
+
+        const loadHistory = (type) => {
+            const box = historyBox(type);
+
+            if (!box || !options.historyEnabled) {
+                return;
+            }
+
+            const list = box.querySelector('[data-fgan-history-list]');
+            const info = box.querySelector('[data-fgan-history-info]');
+            const clear = box.querySelector('[data-fgan-history-clear]');
+
+            info.textContent = hText.loading || '';
+
+            ajax({ task: 'history', type })
+                .then((data) => {
+                    const result = Array.isArray(data) ? data[0] : data;
+                    const versions = (result && result.versions) || [];
+
+                    list.textContent = '';
+                    versions.forEach((v) => list.appendChild(historyItem(type, v)));
+                    info.textContent = versions.length ? '' : (hText.empty || '');
+
+                    if (clear) {
+                        clear.hidden = versions.length === 0;
+                    }
+                })
+                .catch((err) => {
+                    info.textContent = errorMessage(err, hText.error || '');
+                });
+        };
+
+        // Refresh the list after something changed it - only if it is open.
+        const refreshHistory = (type) => {
+            const box = historyBox(type);
+
+            if (box && box.open) {
+                loadHistory(type);
+            }
+        };
+
+        // <details> "toggle" does not bubble - listen in the capture phase.
+        modal.addEventListener('toggle', (e) => {
+            const box = e.target.closest ? e.target.closest('[data-fgan-history]') : null;
+
+            if (box && box === e.target && box.open) {
+                loadHistory(box.dataset.fganHistory);
+            }
+        }, true);
+
+        const restoreVersion = (type, id) => {
+            const textarea = modal.querySelector(`[data-fgan-note="${type}"]`);
+
+            if (!textarea || textarea.dataset.fganViewOnly === '1') {
+                return;
+            }
+
+            if (decryptBlocked[type]) {
+                setStatus(type, hText.blocked || '', 'fgan-error');
+                return;
+            }
+
+            if (dirty[type] && !window.confirm(hText.replaceConfirm || '')) {
+                return;
+            }
+
+            ajax({ task: 'historyText', type, id: String(id) })
+                .then((data) => {
+                    const result = Array.isArray(data) ? data[0] : data;
+
+                    exitPreview(type);
+                    textarea.value = (result && result.note) || '';
+                    dirty[type] = true;
+                    // Keep the note that is being replaced as a version too.
+                    forceArchive[type] = true;
+                    refreshTools(type);
+                    setStatus(type, hText.restored || '', 'fgan-success');
+                    textarea.focus();
+                })
+                .catch((err) => {
+                    setStatus(type, errorMessage(err, hText.error || ''), 'fgan-error');
+                });
+        };
+
+        const deleteVersions = (type, id) => {
+            const all = id === null;
+
+            if (!window.confirm(all ? (hText.confirmDeleteAll || '') : (hText.confirmDelete || ''))) {
+                return;
+            }
+
+            ajax(all ? { task: 'historyDelete', type, all: '1' } : { task: 'historyDelete', type, id: String(id) })
+                .then(() => loadHistory(type))
+                .catch((err) => {
+                    const info = historyBox(type) && historyBox(type).querySelector('[data-fgan-history-info]');
+
+                    if (info) {
+                        info.textContent = errorMessage(err, hText.error || '');
+                    }
+                });
+        };
+
+        modal.addEventListener('click', (e) => {
+            const restore = e.target.closest ? e.target.closest('[data-fgan-history-restore]') : null;
+
+            if (restore) {
+                restoreVersion(restore.dataset.fganHistoryType, Number(restore.getAttribute('data-fgan-history-restore')));
+                return;
+            }
+
+            const del = e.target.closest ? e.target.closest('[data-fgan-history-delete]') : null;
+
+            if (del) {
+                deleteVersions(del.dataset.fganHistoryType, Number(del.getAttribute('data-fgan-history-delete')));
+                return;
+            }
+
+            const clearAll = e.target.closest ? e.target.closest('[data-fgan-history-clear]') : null;
+
+            if (clearAll) {
+                deleteVersions(clearAll.dataset.fganHistoryClear, null);
+            }
+        });
+
+        // --- 1.13.0: autosave ---
+        // Fires a few seconds after the last keystroke, only while the modal
+        // is open and only when it is safe: the field is editable, there is
+        // no unresolved conflict and no save is already running. Any failure
+        // (conflict, rate limit, network) leaves the note dirty and simply
+        // waits for the next keystroke - it never retries in a loop.
+        const autosaveNow = (type) => {
+            autosaveTimers[type] = null;
+
+            const textarea = modal.querySelector(`[data-fgan-note="${type}"]`);
+            const banner = modal.querySelector(`[data-fgan-conflict="${type}"]`);
+
+            if (!options.autosave || modal.hidden || !textarea || !dirty[type] || savePending[type]
+                || decryptBlocked[type] || textarea.readOnly || textarea.dataset.fganViewOnly === '1'
+                || (banner && !banner.hidden)) {
+                return;
+            }
+
+            saveNote(type, false, true);
+        };
+
+        const scheduleAutosave = (type) => {
+            if (!options.autosave) {
+                return;
+            }
+
+            window.clearTimeout(autosaveTimers[type]);
+            autosaveTimers[type] = window.setTimeout(() => autosaveNow(type), Number(options.autosaveDelay) || 3000);
         };
 
         // Focus/keyboard management for the modal (see openModal/closeModal
@@ -1091,6 +1343,13 @@
             if ((dirty.shared || dirty.private) && !window.confirm(options.text.unsaved)) {
                 return;
             }
+
+            // Closing with unsaved text was just confirmed: an autosave must
+            // not quietly save it afterwards.
+            ['shared', 'private'].forEach((t) => {
+                window.clearTimeout(autosaveTimers[t]);
+                autosaveTimers[t] = null;
+            });
 
             overlay.hidden = true;
             modal.hidden = true;
@@ -1231,6 +1490,10 @@
                         .replace('{skipped}', result.skipped)
                         .replace('{failed}', result.failed);
 
+                    if (Number(result.versionsMigrated) > 0 && options.text.rotateVersions) {
+                        resultEl.textContent += ` ${options.text.rotateVersions.replace('{versions}', result.versionsMigrated)}`;
+                    }
+
                     // Notes that previously failed to decrypt may be readable
                     // now - pull the fresh state in. loadNotes() leaves any
                     // field the user has edited (dirty) alone.
@@ -1332,6 +1595,8 @@
                     // current revision so it's accepted this time.
                     revision[type] = serverRevision;
                     hideConflict(type);
+                    // The other person's version is archived, not lost.
+                    forceArchive[type] = true;
                     saveNote(type, false);
                 }
             }
@@ -1384,6 +1649,7 @@
             if (area) {
                 dirty[area.dataset.fganNote] = true;
                 refreshTools(area.dataset.fganNote);
+                scheduleAutosave(area.dataset.fganNote);
             }
         });
 

@@ -82,6 +82,41 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
     private const MAX_NOTE_BYTES = 1048576;
 
     /**
+     * Version history (1.13.0). A save only archives the state it replaces
+     * if the same person did not already save within this many seconds
+     * AND a version was archived within that time too - i.e. a burst of
+     * saves (autosave!) yields one snapshot per window, not one per save.
+     * A different author, a restore and "overwrite anyway" always archive.
+     *
+     * @since  1.13.0
+     */
+    private const HISTORY_GAP_SECONDS = 300;
+
+    /**
+     * Upper bounds for the history: versions per note (also the ceiling of
+     * the `history_versions` parameter) and the total size of the stored
+     * versions of one note, whichever is hit first. The oldest go first.
+     *
+     * @since  1.13.0
+     */
+    private const HISTORY_MAX_VERSIONS = 50;
+    private const HISTORY_MAX_BYTES    = 8388608;
+
+    /**
+     * Characters of a version shown as its preview in the history list.
+     *
+     * @since  1.13.0
+     */
+    private const HISTORY_PREVIEW_CHARS = 200;
+
+    /**
+     * Idle time before autosave fires, in milliseconds (client side).
+     *
+     * @since  1.13.0
+     */
+    private const AUTOSAVE_DELAY_MS = 3000;
+
+    /**
      * Window for ROTATE_MAX_ATTEMPTS, in seconds.
      *
      * @since  1.7.3
@@ -190,7 +225,27 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
                 'maxBytes'    => self::MAX_NOTE_BYTES,
                 'sharedState' => $this->getSharedChangeState(),
                 'shortcut'    => $this->getShortcut(),
+                'historyEnabled' => $this->getHistoryLimit() > 0,
+                'autosave'       => (int) $this->params->get('autosave', 0) === 1,
+                'autosaveDelay'  => self::AUTOSAVE_DELAY_MS,
                 'text'        => [
+                    'autosaved'            => Text::_('PLG_SYSTEM_FGADMINNOTES_JS_AUTOSAVED'),
+                    'history'              => [
+                        'loading'        => Text::_('PLG_SYSTEM_FGADMINNOTES_HISTORY_LOADING'),
+                        'error'          => Text::_('PLG_SYSTEM_FGADMINNOTES_HISTORY_ERROR'),
+                        'empty'          => Text::_('PLG_SYSTEM_FGADMINNOTES_HISTORY_EMPTY'),
+                        'unreadable'     => Text::_('PLG_SYSTEM_FGADMINNOTES_HISTORY_UNREADABLE'),
+                        'emptyVersion'   => Text::_('PLG_SYSTEM_FGADMINNOTES_HISTORY_EMPTY_VERSION'),
+                        'restore'        => Text::_('PLG_SYSTEM_FGADMINNOTES_HISTORY_RESTORE'),
+                        'delete'         => Text::_('PLG_SYSTEM_FGADMINNOTES_HISTORY_DELETE'),
+                        'deleteAll'      => Text::_('PLG_SYSTEM_FGADMINNOTES_HISTORY_DELETE_ALL'),
+                        'confirmDelete'  => Text::_('PLG_SYSTEM_FGADMINNOTES_HISTORY_CONFIRM_DELETE'),
+                        'confirmDeleteAll' => Text::_('PLG_SYSTEM_FGADMINNOTES_HISTORY_CONFIRM_DELETE_ALL'),
+                        'replaceConfirm' => Text::_('PLG_SYSTEM_FGADMINNOTES_HISTORY_REPLACE_CONFIRM'),
+                        'restored'       => Text::_('PLG_SYSTEM_FGADMINNOTES_HISTORY_RESTORED'),
+                        'blocked'        => Text::_('PLG_SYSTEM_FGADMINNOTES_HISTORY_BLOCKED'),
+                        'itemTemplate'   => Text::_('PLG_SYSTEM_FGADMINNOTES_HISTORY_ITEM_TEMPLATE'),
+                    ],
                     'fmt'           => [
                         'bold'   => Text::_('PLG_SYSTEM_FGADMINNOTES_FMT_PLACEHOLDER_BOLD'),
                         'italic' => Text::_('PLG_SYSTEM_FGADMINNOTES_FMT_PLACEHOLDER_ITALIC'),
@@ -212,6 +267,7 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
                     'previewToggleEdit'    => Text::_('PLG_SYSTEM_FGADMINNOTES_PREVIEW_TOGGLE_EDIT'),
                     'rotateRunning'        => Text::_('PLG_SYSTEM_FGADMINNOTES_JS_ROTATE_RUNNING'),
                     'rotateResult'         => Text::_('PLG_SYSTEM_FGADMINNOTES_JS_ROTATE_RESULT'),
+                    'rotateVersions'       => Text::_('PLG_SYSTEM_FGADMINNOTES_JS_ROTATE_VERSIONS'),
                 ],
             ]
         );
@@ -455,12 +511,14 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
         try {
             $db = $this->getDatabase();
 
-            $query = $db->getQuery(true)
-                ->delete($db->quoteName('#__fgadminnotes'))
-                ->where($db->quoteName('user_id') . ' = :userId')
-                ->bind(':userId', $userId, ParameterType::INTEGER);
+            foreach (['#__fgadminnotes', '#__fgadminnotes_revisions'] as $table) {
+                $query = $db->getQuery(true)
+                    ->delete($db->quoteName($table))
+                    ->where($db->quoteName('user_id') . ' = :userId')
+                    ->bind(':userId', $userId, ParameterType::INTEGER);
 
-            $db->setQuery($query)->execute();
+                $db->setQuery($query)->execute();
+            }
         } catch (\Throwable $e) {
             $this->logUnexpectedError($e);
         }
@@ -518,6 +576,18 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
 
             case 'load':
                 $event->addResult($this->loadNotes());
+                break;
+
+            case 'history':
+                $event->addResult($this->listHistory());
+                break;
+
+            case 'historyText':
+                $event->addResult($this->historyText());
+                break;
+
+            case 'historyDelete':
+                $event->addResult($this->deleteHistory());
                 break;
 
             case 'rotateKey':
@@ -603,6 +673,13 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
                 . ' WHERE ' . $db->quoteName('n.user_id') . ' != 0 AND ' . $db->quoteName('u.id') . ' IS NULL';
 
             $db->setQuery($query)->execute();
+
+            // Versions of a removed user's private note go with it.
+            $query = 'DELETE r FROM ' . $db->quoteName('#__fgadminnotes_revisions', 'r')
+                . ' LEFT JOIN ' . $db->quoteName('#__users', 'u') . ' ON ' . $db->quoteName('u.id') . ' = ' . $db->quoteName('r.user_id')
+                . ' WHERE ' . $db->quoteName('r.user_id') . ' != 0 AND ' . $db->quoteName('u.id') . ' IS NULL';
+
+            $db->setQuery($query)->execute();
         } catch (\Throwable $e) {
             $this->logUnexpectedError($e);
         }
@@ -639,7 +716,7 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
      *
      * @param   string  $oldSecret  The site secret notes are currently encrypted under.
      *
-     * @return  array{migrated: int, skipped: int, failed: int, notes: string[]}
+     * @return  array{migrated: int, skipped: int, versionsMigrated: int, versionsSkipped: int, failed: int, notes: string[]}
      *
      * @since   1.6.0
      */
@@ -649,6 +726,11 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
         $skipped  = 0;
         $failed   = 0; // stays 0 unless the whole run is rolled back
         $notes    = [];
+
+        // The archived versions (1.13.0) are encrypted under the same
+        // per-owner keys and are migrated in the same transaction.
+        $versionsMigrated = 0;
+        $versionsSkipped  = 0;
 
         $db = $this->getDatabase();
 
@@ -691,6 +773,33 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
                 $migrated++;
             }
 
+            $query = $db->getQuery(true)
+                ->select($db->quoteName(['id', 'user_id', 'note']))
+                ->from($db->quoteName('#__fgadminnotes_revisions'))
+                ->where($db->quoteName('encrypted') . ' = 1');
+
+            $db->setQuery(((string) $query) . ' FOR UPDATE');
+
+            foreach ($db->loadObjectList() as $version) {
+                $ownerId = (int) $version->user_id;
+
+                try {
+                    $plain = $this->decrypt((string) $version->note, $ownerId, $oldSecret);
+                } catch (NoteDecryptionException $e) {
+                    $versionsSkipped++;
+                    continue;
+                }
+
+                $update = (object) [
+                    'id'        => $version->id,
+                    'note'      => $this->encrypt($plain, $ownerId),
+                    'encrypted' => 1,
+                ];
+
+                $db->updateObject('#__fgadminnotes_revisions', $update, 'id');
+                $versionsMigrated++;
+            }
+
             $db->transactionCommit();
         } catch (\Throwable $e) {
             try {
@@ -705,6 +814,8 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
             return [
                 'migrated' => 0,
                 'skipped'  => $skipped,
+                'versionsMigrated' => 0,
+                'versionsSkipped'  => 0,
                 'failed'   => 1,
                 'notes'    => array_merge($notes, [
                     'Rotation aborted and rolled back - no row was changed: ' . $e->getMessage(),
@@ -715,6 +826,8 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
         return [
             'migrated' => $migrated,
             'skipped'  => $skipped,
+            'versionsMigrated' => $versionsMigrated,
+            'versionsSkipped'  => $versionsSkipped,
             'failed'   => $failed,
             'notes'    => $notes,
         ];
@@ -854,6 +967,11 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
         $userId  = (int) $app->getIdentity()->id;
         $clientRevision = $input->post->getInt('revision', 0);
 
+        // Set by the client for the first save after a restore from the
+        // history and for "overwrite anyway": the state being replaced is
+        // then always archived, whatever the burst rule says.
+        $forceArchive = $input->post->getInt('archive', 0) === 1;
+
         $this->checkRateLimit($userId);
 
         if (!\in_array($type, ['shared', 'private'], true)) {
@@ -909,7 +1027,7 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
 
         for ($attempt = 1; $attempt <= $maxAttempts; $attempt++) {
             try {
-                return $this->attemptSaveNote($db, $type, $ownerId, $userId, $clientRevision, $stored, $encrypt);
+                return $this->attemptSaveNote($db, $type, $ownerId, $userId, $clientRevision, $stored, $encrypt, $note, $forceArchive);
             } catch (\Throwable $e) {
                 // Not only MySQLi: see isTransientDbError().
                 if (!self::isTransientDbError($e) || $attempt === $maxAttempts) {
@@ -986,12 +1104,14 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
      * @param   integer                             $clientRevision  Revision the client last loaded.
      * @param   string                              $stored          Note text as it will be stored (already encrypted if applicable).
      * @param   boolean                             $encrypt         Whether $stored is encrypted.
+     * @param   string                              $plain           The note text as typed (for the "unchanged" check of the history).
+     * @param   boolean                             $forceArchive    Archive the replaced state regardless of the burst rule.
      *
      * @return  array
      *
      * @since   1.2.2
      */
-    private function attemptSaveNote($db, string $type, int $ownerId, int $userId, int $clientRevision, string $stored, bool $encrypt): array
+    private function attemptSaveNote($db, string $type, int $ownerId, int $userId, int $clientRevision, string $stored, bool $encrypt, string $plain = '', bool $forceArchive = false): array
     {
         $now = (new \DateTime('now', new \DateTimeZone('UTC')))->format('Y-m-d H:i:s');
 
@@ -1046,6 +1166,10 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
 
                 $newRevision = (int) $row->revision + 1;
 
+                if ($this->getHistoryLimit() > 0) {
+                    $this->archiveVersion($db, $ownerId, $row, $userId, $plain, $forceArchive, $now);
+                }
+
                 $update = (object) [
                     'id'          => $row->id,
                     'note'        => $stored,
@@ -1072,6 +1196,305 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
             'modified'   => $this->formatModifiedForClient($now),
             'modifiedBy' => $this->getApplication()->getIdentity()->name,
         ];
+    }
+
+    /**
+     * Number of versions kept per note (`history_versions`); 0 = history off.
+     *
+     * @return  integer
+     *
+     * @since   1.13.0
+     */
+    private function getHistoryLimit(): int
+    {
+        return max(0, min(self::HISTORY_MAX_VERSIONS, (int) $this->params->get('history_versions', 20)));
+    }
+
+    /**
+     * Archive the state a save is about to replace (called inside the save
+     * transaction, with the note row already locked).
+     *
+     * The stored text is copied as it is - same ciphertext, same `encrypted`
+     * flag - because a version belongs to the same owner as the note and is
+     * therefore readable with the same per-owner key; nothing is decrypted
+     * or encrypted again here except for the "is this really a change?"
+     * check.
+     *
+     * Best effort: a problem with the history must never make saving the
+     * note itself fail, so errors are logged and swallowed - except a
+     * transient InnoDB error (deadlock...), which has already aborted the
+     * transaction and must reach saveNote()'s retry logic.
+     *
+     * @param   \Joomla\Database\DatabaseInterface  $db       The database driver.
+     * @param   integer                             $ownerId  0 = shared, else the user id.
+     * @param   object                              $row      The locked note row being replaced.
+     * @param   integer                             $editorId The user saving now.
+     * @param   string                              $newPlain The text being saved.
+     * @param   boolean                             $force    Archive regardless of the burst rule.
+     * @param   string                              $now      UTC "Y-m-d H:i:s".
+     *
+     * @return  void
+     *
+     * @since   1.13.0
+     */
+    private function archiveVersion($db, int $ownerId, object $row, int $editorId, string $newPlain, bool $force, string $now): void
+    {
+        try {
+            $old = (string) $row->note;
+
+            // An empty note is not worth a version.
+            if ($old === '') {
+                return;
+            }
+
+            if (!$force && (int) $row->modified_by === $editorId) {
+                $query = $db->getQuery(true)
+                    ->select($db->quoteName('archived'))
+                    ->from($db->quoteName('#__fgadminnotes_revisions'))
+                    ->where($db->quoteName('user_id') . ' = ' . $ownerId)
+                    ->order($db->quoteName('id') . ' DESC');
+
+                $latest = $db->setQuery($query, 0, 1)->loadResult();
+
+                // Same author, and a version was archived a moment ago: this
+                // state is just a step of the same editing burst.
+                if ($latest !== null && (strtotime($now . ' UTC') - strtotime($latest . ' UTC')) < self::HISTORY_GAP_SECONDS) {
+                    return;
+                }
+            }
+
+            $oldPlain = $old;
+
+            if ((int) $row->encrypted === 1) {
+                try {
+                    $oldPlain = $this->decrypt($old, $ownerId);
+                } catch (NoteDecryptionException $e) {
+                    // Unreadable now - still worth keeping as-is: it may become
+                    // readable again once the secret is fixed (or rotated).
+                    $oldPlain = null;
+                }
+            }
+
+            if ($oldPlain === '' || $oldPlain === $newPlain) {
+                return;
+            }
+
+            // insertObject() takes the object by reference: it needs a variable.
+            $version = (object) [
+                'user_id'     => $ownerId,
+                'note'        => $old,
+                'encrypted'   => (int) $row->encrypted,
+                'modified'    => $row->modified,
+                'modified_by' => (int) $row->modified_by,
+                'archived'    => $now,
+            ];
+
+            $db->insertObject('#__fgadminnotes_revisions', $version);
+
+            $this->pruneHistory($db, $ownerId);
+        } catch (\Throwable $e) {
+            if (self::isTransientDbError($e)) {
+                throw $e;
+            }
+
+            $this->logUnexpectedError($e);
+        }
+    }
+
+    /**
+     * Drop the oldest versions of one note beyond the configured count and
+     * the total-size ceiling. The newest version is always kept.
+     *
+     * @param   \Joomla\Database\DatabaseInterface  $db       The database driver.
+     * @param   integer                             $ownerId  0 = shared, else the user id.
+     *
+     * @return  void
+     *
+     * @since   1.13.0
+     */
+    private function pruneHistory($db, int $ownerId): void
+    {
+        $limit = $this->getHistoryLimit();
+
+        $query = $db->getQuery(true)
+            ->select([$db->quoteName('id'), 'LENGTH(' . $db->quoteName('note') . ') AS ' . $db->quoteName('len')])
+            ->from($db->quoteName('#__fgadminnotes_revisions'))
+            ->where($db->quoteName('user_id') . ' = ' . $ownerId)
+            ->order($db->quoteName('id') . ' DESC');
+
+        $drop  = [];
+        $bytes = 0;
+
+        foreach ($db->setQuery($query)->loadObjectList() as $i => $version) {
+            $bytes += (int) $version->len;
+
+            if ($i >= $limit || ($i > 0 && $bytes > self::HISTORY_MAX_BYTES)) {
+                $drop[] = (int) $version->id;
+            }
+        }
+
+        if ($drop !== []) {
+            $db->setQuery(
+                'DELETE FROM ' . $db->quoteName('#__fgadminnotes_revisions')
+                . ' WHERE ' . $db->quoteName('user_id') . ' = ' . $ownerId
+                . ' AND ' . $db->quoteName('id') . ' IN (' . implode(',', $drop) . ')'
+            )->execute();
+        }
+    }
+
+    /**
+     * Resolve and authorise the owner of the history a request is about.
+     * Shared history needs the same right as overwriting the shared note
+     * (a view-only user gets no history), private history is the caller's.
+     *
+     * @return  array{0: string, 1: integer}  [type, owner id]
+     *
+     * @since   1.13.0
+     */
+    private function historyOwner(): array
+    {
+        $app  = $this->getApplication();
+        $type = $app->getInput()->getCmd('type', '');
+
+        if ($this->getHistoryLimit() < 1) {
+            throw new \RuntimeException(Text::_('PLG_SYSTEM_FGADMINNOTES_ERROR_INVALID_TASK'), 400);
+        }
+
+        if ($type === 'private') {
+            if ((int) $this->params->get('show_private', 1) !== 1) {
+                throw new \RuntimeException(Text::_('JERROR_ALERTNOAUTHOR'), 403);
+            }
+
+            return ['private', (int) $app->getIdentity()->id];
+        }
+
+        if ($type === 'shared') {
+            if ((int) $this->params->get('show_shared', 1) !== 1 || !$this->canEditShared($app->getIdentity())) {
+                throw new \RuntimeException(Text::_('JERROR_ALERTNOAUTHOR'), 403);
+            }
+
+            return ['shared', self::SHARED_USER_ID];
+        }
+
+        throw new \RuntimeException(Text::_('PLG_SYSTEM_FGADMINNOTES_ERROR_INVALID_TYPE'), 400);
+    }
+
+    /**
+     * The history list of one note, newest first: who/when, size and a short
+     * preview of every version (the full text is fetched on restore).
+     *
+     * @return  array
+     *
+     * @since   1.13.0
+     */
+    private function listHistory(): array
+    {
+        [$type, $ownerId] = $this->historyOwner();
+
+        $db    = $this->getDatabase();
+        $query = $db->getQuery(true)
+            ->select($db->quoteName(['id', 'note', 'encrypted', 'modified', 'modified_by']))
+            ->from($db->quoteName('#__fgadminnotes_revisions'))
+            ->where($db->quoteName('user_id') . ' = ' . $ownerId)
+            ->order($db->quoteName('id') . ' DESC');
+
+        $names    = [];
+        $versions = [];
+
+        foreach ($db->setQuery($query, 0, $this->getHistoryLimit())->loadObjectList() as $row) {
+            $by = (int) $row->modified_by;
+
+            if (!\array_key_exists($by, $names)) {
+                $names[$by] = $this->resolveUserName($by);
+            }
+
+            $entry = [
+                'id'           => (int) $row->id,
+                'modified'     => $this->formatModifiedForClient($row->modified),
+                'modifiedBy'   => $names[$by],
+                'bytes'        => 0,
+                'preview'      => '',
+                'decryptError' => false,
+            ];
+
+            try {
+                $plain = (int) $row->encrypted === 1 ? $this->decrypt((string) $row->note, $ownerId) : (string) $row->note;
+
+                $entry['bytes']   = \strlen($plain);
+                $entry['preview'] = mb_substr($plain, 0, self::HISTORY_PREVIEW_CHARS, 'UTF-8');
+            } catch (NoteDecryptionException $e) {
+                $entry['decryptError'] = true;
+            }
+
+            $versions[] = $entry;
+        }
+
+        return ['type' => $type, 'versions' => $versions];
+    }
+
+    /**
+     * The full text of one version, for "restore".
+     *
+     * @return  array
+     *
+     * @since   1.13.0
+     */
+    private function historyText(): array
+    {
+        [$type, $ownerId] = $this->historyOwner();
+
+        $id    = $this->getApplication()->getInput()->post->getInt('id', 0);
+        $db    = $this->getDatabase();
+        $query = $db->getQuery(true)
+            ->select($db->quoteName(['note', 'encrypted']))
+            ->from($db->quoteName('#__fgadminnotes_revisions'))
+            ->where($db->quoteName('user_id') . ' = ' . $ownerId)
+            ->where($db->quoteName('id') . ' = ' . $id);
+
+        $row = $db->setQuery($query)->loadObject();
+
+        if ($row === null) {
+            throw new \RuntimeException(Text::_('PLG_SYSTEM_FGADMINNOTES_ERROR_HISTORY_NOT_FOUND'), 400);
+        }
+
+        try {
+            $plain = (int) $row->encrypted === 1 ? $this->decrypt((string) $row->note, $ownerId) : (string) $row->note;
+        } catch (NoteDecryptionException $e) {
+            throw new \RuntimeException(Text::_('PLG_SYSTEM_FGADMINNOTES_ERROR_HISTORY_UNREADABLE'), 400);
+        }
+
+        return ['type' => $type, 'id' => $id, 'note' => $plain];
+    }
+
+    /**
+     * Delete one version (`id`) or all versions (`all=1`) of a note - e.g.
+     * to get a pasted secret out of the history as well.
+     *
+     * @return  array
+     *
+     * @since   1.13.0
+     */
+    private function deleteHistory(): array
+    {
+        [$type, $ownerId] = $this->historyOwner();
+
+        $app   = $this->getApplication();
+        $input = $app->getInput();
+
+        $this->checkRateLimit((int) $app->getIdentity()->id);
+
+        $db    = $this->getDatabase();
+        $query = $db->getQuery(true)
+            ->delete($db->quoteName('#__fgadminnotes_revisions'))
+            ->where($db->quoteName('user_id') . ' = ' . $ownerId);
+
+        if ($input->post->getInt('all', 0) !== 1) {
+            $query->where($db->quoteName('id') . ' = ' . $input->post->getInt('id', 0));
+        }
+
+        $db->setQuery($query)->execute();
+
+        return ['type' => $type, 'deleted' => (int) $db->getAffectedRows()];
     }
 
     /**
@@ -1637,6 +2060,32 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
 
 
     /**
+     * The collapsible "Previous versions" list of a note; its entries are
+     * filled in by the client when it is opened. Empty when history is off.
+     *
+     * @param   string  $type  'shared' or 'private'.
+     *
+     * @return  string
+     *
+     * @since   1.13.0
+     */
+    private function getHistoryMarkup(string $type): string
+    {
+        if ($this->getHistoryLimit() < 1) {
+            return '';
+        }
+
+        return '<details class="fgan-history" data-fgan-history="' . $type . '">'
+            . '<summary>' . Text::_('PLG_SYSTEM_FGADMINNOTES_HISTORY_SUMMARY') . '</summary>'
+            . '<div class="fgan-history-body">'
+            . '<p class="fgan-history-info" data-fgan-history-info role="status" aria-live="polite"></p>'
+            . '<ul class="fgan-history-list" data-fgan-history-list></ul>'
+            . '<button type="button" class="btn btn-outline-danger btn-sm fgan-history-clear" data-fgan-history-clear="' . $type . '" hidden>'
+            . Text::_('PLG_SYSTEM_FGADMINNOTES_HISTORY_DELETE_ALL') . '</button>'
+            . '</div></details>';
+    }
+
+    /**
      * The "key rotation" maintenance panel - only rendered for a Super
      * User, since it touches every encrypted row using a secret typed
      * directly into the request. Collapsed by default (a <details>
@@ -1767,6 +2216,7 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
                 . $this->getPreviewContainerMarkup('shared')
                 . '<p class="fgan-meta" data-fgan-meta="shared" hidden></p>'
                 . $footer
+                . ($canEditShared ? $this->getHistoryMarkup('shared') : '')
                 . '</div>';
         }
 
@@ -1795,7 +2245,9 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
                 . Text::_('JTOOLBAR_APPLY') . '</button>'
                 . '<button type="button" class="btn btn-primary btn-sm" data-fgan-save="private" data-fgan-close-after="1">'
                 . Text::_('JTOOLBAR_SAVE') . '</button>'
-                . '</div></div>';
+                . '</div>'
+                . $this->getHistoryMarkup('private')
+                . '</div>';
         }
 
         if ($tabs === '') {

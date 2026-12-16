@@ -467,3 +467,81 @@ body.fgan-open {
     gap: .25rem;
 }
 .fgan-format-toolbar .fgan-fmt { min-width: 2rem; }
+
+/* 1.13.0: version history - a collapsed <details> under each note, styled
+   like the key-rotation panel. */
+.fgan-history {
+    margin: .75rem 0 0;
+    border-top: 1px solid rgba(0, 0, 0, .1);
+}
+
+.fgan-history summary {
+    cursor: pointer;
+    padding: .6rem 0;
+    font-size: .85rem;
+    opacity: .75;
+}
+
+.fgan-history summary:hover,
+.fgan-history[open] summary {
+    opacity: 1;
+}
+
+.fgan-history-info {
+    margin: 0 0 .5rem;
+    font-size: .85rem;
+    opacity: .8;
+}
+
+.fgan-history-info:empty {
+    display: none;
+}
+
+.fgan-history-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.fgan-history-item {
+    padding: .5rem 0;
+    border-bottom: 1px solid rgba(0, 0, 0, .08);
+}
+
+.fgan-history-item:last-child {
+    border-bottom: 0;
+}
+
+.fgan-history-head {
+    display: flex;
+    justify-content: space-between;
+    gap: .75rem;
+    font-size: .8rem;
+}
+
+.fgan-history-size {
+    opacity: .6;
+    white-space: nowrap;
+}
+
+.fgan-history-preview {
+    margin: .25rem 0;
+    font-size: .8rem;
+    opacity: .85;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.fgan-history-actions {
+    display: flex;
+    gap: .4rem;
+}
+
+.fgan-history-clear {
+    margin: .5rem 0;
+}

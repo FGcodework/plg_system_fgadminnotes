@@ -5,6 +5,28 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions before 1.3.0 were developed as "Quick Admin Notes"; dates are listed
 from 1.6.1 on.
 
+## [1.13.0] - 2026-12-16
+
+### Added
+- **Version history.** A save that replaces a note archives the old text
+  (new table `#__fgadminnotes_revisions`, created by the update). "Previous
+  versions" under each note lists who/when/size with a preview; restore puts
+  a version into the editor (still needs saving), versions can be deleted one
+  by one or all at once. New setting "Versions to keep per note" (default 20,
+  0-50, 0 = off). Saves by the same person within 5 minutes are one editing
+  burst; other authors, the first save after a restore and "overwrite anyway"
+  are always archived. Versions are stored with the same ciphertext as the
+  note, are covered by key rotation (web and CLI, with their own counters)
+  and are removed with the user / on uninstall.
+- **Autosave** (setting, off by default): saves about 3 seconds after the last
+  keystroke, quietly, with the usual conflict handling.
+
+### Fixed
+- Text typed while a save was in flight was treated as saved (the unsaved
+  marker was cleared when the response arrived). It now stays unsaved.
+- "Save & Close" pressed while another save is running now closes once that
+  save succeeds instead of doing nothing.
+
 ## [1.12.0] - 2026-12-16
 
 ### Added

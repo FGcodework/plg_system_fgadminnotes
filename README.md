@@ -39,6 +39,12 @@ Changes between versions are listed in [CHANGELOG.md](CHANGELOG.md).
   the modal asks before closing with unsaved changes, and the browser warns
   when you leave the page.
 - "Last edited by {name}, {date}" under every note.
+- **Version history**: the state a save replaces is kept as a version (default
+  20 per note, max. 50, 0 = off). Expand "Previous versions" under a note to
+  see who/when/size and a preview, restore one into the editor (it is only
+  saved when you save) or delete versions. Versions are encrypted exactly like
+  the note and belong to the same owner.
+- Optional **autosave** a few seconds after you stop typing (off by default).
 - Optional **Markdown preview** (bold, italic, strikethrough, code, links,
   lists, task lists, headings, quotes, rules) - the stored note is always your plain source text - with a
   **formatting toolbar** for exactly that syntax (see below).
@@ -93,7 +99,25 @@ Updates are delivered through Joomla's update system (the manifest registers
 | Show a dot when the shared note changed | on | Dot on the button when another user saved the shared note since you last opened it (tracked per browser). |
 | Keyboard shortcut | empty (off) | e.g. `Alt+Shift+N`: at least one of Ctrl/Alt/Shift/Meta plus one letter or digit. Matched on the physical key, so Option works on a Mac. |
 | Button style, icon class, label | full, `icon-pencil-alt`, "Admin Notes" | Appearance of the header button. |
+| Versions to keep per note | 20 | Version history size (0-50, 0 = history off). Also capped at about 8 MB per note. |
+| Autosave | off | Save about 3 seconds after the last keystroke. Skipped while a conflict is shown or the field is read-only; never retries in a loop. |
 | Max. saves per window / Window (seconds) | 20 / 60 | Per-user save rate limit; max 0 disables it. |
+
+## Version history and autosave
+
+Every save that replaces an existing note archives the replaced text
+(`#__fgadminnotes_revisions`). To keep the list useful, several saves by the
+same person within 5 minutes count as one editing burst and only the first
+one is archived; a save by someone else, the first save after a restore and
+"overwrite anyway" after a conflict are always archived. Identical text and
+empty notes are not archived. A problem with the history never blocks saving.
+
+The shared note's history is visible only to users who may edit the shared
+note; a private note's history only to its owner. Versions that can no longer
+be decrypted are listed as unreadable and can be deleted.
+
+Autosave sends the same request as "Save" (same conflict handling, rate limit
+and history rules). If it fails, nothing is retried until you type again.
 
 ## Markdown preview and toolbar
 
@@ -172,8 +196,8 @@ rotation below with the previously used secret as the "old" one.
 ## Key rotation (after changing the site secret or the dedicated key)
 
 If you change `secret` in `configuration.php`, re-encrypt the notes with the
-**old** secret as input. Rows that cannot be decrypted with it are left
-untouched and reported as skipped. The whole run is one database transaction:
+**old** secret as input. Rows (and saved versions) that cannot be decrypted with it
+are left untouched and reported as skipped. The whole run is one database transaction:
 on any failure nothing is changed.
 
 **In the back-end** (Super Users only): open the notes modal, expand
@@ -216,9 +240,13 @@ secret).
 - Table `#__fgadminnotes`: `user_id` `0` is the shared note, otherwise the
   owner's Joomla user id (unique), plus `note`, `encrypted`, `revision`,
   `modified`, `modified_by`.
+- Table `#__fgadminnotes_revisions`: archived versions (`user_id` as above,
+  the stored `note` copied as it was, `encrypted`, `modified`, `modified_by`,
+  `archived`).
 - AJAX endpoint:
   `index.php?option=com_ajax&group=system&plugin=fgadminnotes&format=json`
-  (`task=load`, `task=save`, `task=rotateKey`).
+  (`task=load`, `task=save`, `task=history`, `task=historyText`,
+  `task=historyDelete`, `task=rotateKey`).
 - PHP namespace `FG\Plugin\System\Fgadminnotes`. To use another vendor, change
   it in the manifest (`<namespace>`), `services/provider.php` and
   `src/Extension/*.php`.

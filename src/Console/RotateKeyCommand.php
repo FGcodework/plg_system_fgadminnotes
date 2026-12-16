@@ -113,6 +113,7 @@ class RotateKeyCommand extends AbstractCommand
         $io->newLine();
         $io->writeln('Migrated: ' . $result['migrated']);
         $io->writeln('Skipped:  ' . $result['skipped'] . ' (already on the current key, wrong old secret given, or corrupted)');
+        $io->writeln('Versions: ' . $result['versionsMigrated'] . ' migrated, ' . $result['versionsSkipped'] . ' skipped (previous versions of the notes)');
         $io->writeln('Failed:   ' . $result['failed']);
 
         if ($result['notes']) {
@@ -130,7 +131,7 @@ class RotateKeyCommand extends AbstractCommand
             return 1;
         }
 
-        if ($result['migrated'] === 0 && $result['skipped'] > 0) {
+        if (($result['migrated'] + $result['versionsMigrated']) === 0 && ($result['skipped'] + $result['versionsSkipped']) > 0) {
             $io->error('No row could be decrypted with the supplied old secret - is it the right one?');
 
             return 2;
