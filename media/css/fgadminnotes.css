@@ -1,0 +1,387 @@
+/**
+ * FG Admin Notes - back-end notes modal
+ * (C) 2026 Fero - GPLv3
+ */
+
+/* Trigger button - fallback: fixed at the bottom right (non-Atum templates) */
+.fgan-trigger {
+    position: fixed;
+    right: 1rem;
+    bottom: 1rem;
+    z-index: 1050;
+    display: inline-flex;
+    align-items: center;
+    gap: .4rem;
+    padding: .45rem .8rem;
+    border: 0;
+    border-radius: .25rem;
+    background: var(--template-bg-dark, #1c3d5c);
+    color: #fff;
+    font-size: .9rem;
+    cursor: pointer;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, .25);
+}
+
+.fgan-trigger:hover,
+.fgan-trigger:focus {
+    filter: brightness(1.15);
+    color: #fff;
+}
+
+/* Fallback: neutralise the Atum header classes when not in the header */
+.fgan-trigger:not(.fgan-in-header) .header-item-icon,
+.fgan-trigger:not(.fgan-in-header) .header-item-text {
+    display: inline-flex;
+    align-items: center;
+}
+
+/* When relocated into the Atum admin header: mirror the core header buttons
+   (e.g. mod_guidedtours: transparent button, align-items-center, no padding).
+   Pill background/hover, the 28px icon circle and the .75rem text all come
+   from Atum's own .header-item-content / .header-item-icon / .header-item-text
+   rules, so we only reset the button itself. */
+.fgan-trigger.fgan-in-header {
+    position: static;
+    display: flex;
+    align-items: center;
+    gap: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    color: inherit;
+    font-size: inherit;
+    line-height: 1rem;
+    cursor: pointer;
+}
+
+.fgan-trigger.fgan-in-header:hover,
+.fgan-trigger.fgan-in-header:focus {
+    filter: none;
+    color: inherit;
+}
+
+/* Text-only style: keep the pill height (normally driven by the 28px icon) */
+.fgan-trigger.fgan-in-header .header-item-text:first-child {
+    padding-block: 10px;
+    padding-inline: 12px;
+}
+
+/* Overlay */
+.fgan-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 1060;
+    background: rgba(0, 0, 0, .5);
+}
+
+/* Modal */
+.fgan-modal {
+    position: fixed;
+    top: 8vh;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 1070;
+    width: min(90vw, 860px);
+    max-height: 84vh;
+    display: flex;
+    flex-direction: column;
+    background: var(--body-bg, #fff);
+    color: var(--body-color, #212529);
+    border-radius: .375rem;
+    box-shadow: 0 10px 40px rgba(0, 0, 0, .35);
+    overflow: hidden;
+}
+
+.fgan-modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: .75rem 1rem;
+    border-bottom: 1px solid rgba(0, 0, 0, .125);
+}
+
+.fgan-modal-header h2 {
+    margin: 0;
+    font-size: 1.1rem;
+}
+
+.fgan-close {
+    border: 0;
+    background: transparent;
+    font-size: 1.6rem;
+    line-height: 1;
+    cursor: pointer;
+    color: inherit;
+    opacity: .7;
+}
+
+.fgan-close:hover {
+    opacity: 1;
+}
+
+/* Tabs */
+.fgan-tabs {
+    display: flex;
+    gap: .25rem;
+    padding: .5rem 1rem 0;
+    border-bottom: 1px solid rgba(0, 0, 0, .125);
+}
+
+.fgan-tab {
+    border: 1px solid transparent;
+    border-bottom: 0;
+    border-radius: .25rem .25rem 0 0;
+    background: transparent;
+    padding: .4rem .9rem;
+    cursor: pointer;
+    color: inherit;
+    opacity: .75;
+}
+
+.fgan-tab.active {
+    border-color: rgba(0, 0, 0, .125);
+    background: var(--body-bg, #fff);
+    margin-bottom: -1px;
+    opacity: 1;
+    font-weight: 600;
+}
+
+/* Panels */
+.fgan-body {
+    padding: 1rem;
+    overflow: auto;
+}
+
+.fgan-panel {
+    display: none;
+}
+
+.fgan-panel.active {
+    display: block;
+}
+
+.fgan-textarea {
+    width: 100%;
+    min-height: 40vh;
+    resize: vertical;
+    padding: .6rem .75rem;
+    border: 1px solid rgba(0, 0, 0, .2);
+    border-radius: .25rem;
+    font-family: var(--bs-font-monospace, monospace);
+    font-size: .9rem;
+    line-height: 1.5;
+}
+
+.fgan-textarea:read-only {
+    background-color: rgba(0, 0, 0, .04);
+    cursor: wait;
+}
+
+.fgan-preview {
+    min-height: 40vh;
+    padding: .6rem .75rem;
+    border: 1px solid rgba(0, 0, 0, .2);
+    border-radius: .25rem;
+    overflow-wrap: break-word;
+}
+
+.fgan-preview :first-child {
+    margin-block-start: 0;
+}
+
+.fgan-preview :last-child {
+    margin-block-end: 0;
+}
+
+.fgan-preview code {
+    background: rgba(0, 0, 0, .06);
+    padding: .1em .3em;
+    border-radius: .2rem;
+    font-size: .9em;
+}
+
+.fgan-preview blockquote {
+    margin: .5rem 0;
+    padding-inline-start: .75rem;
+    border-inline-start: 3px solid rgba(0, 0, 0, .15);
+    opacity: .85;
+}
+
+.fgan-preview ul,
+.fgan-preview ol {
+    padding-inline-start: 1.5rem;
+}
+
+.fgan-meta {
+    margin: .4rem 0 0;
+    font-size: .8rem;
+    opacity: .65;
+}
+
+/* Decrypt-blocked is a persistent state, not a transient loading one -
+   "not-allowed" communicates that intent, overriding the "wait" cursor above. */
+.fgan-textarea.fgan-blocked:read-only {
+    cursor: not-allowed;
+}
+
+/* Decrypt-error banner (hidden by default). Deliberately styled as more
+   severe than the amber conflict banner - this is a potential-data-loss
+   warning, not a routine "someone else edited it" notice. */
+.fgan-decrypt-error {
+    margin-bottom: .75rem;
+    padding: .75rem;
+    border: 1px solid #c52827;
+    border-radius: .25rem;
+    background: rgba(197, 40, 39, .08);
+}
+
+.fgan-decrypt-error-message {
+    margin: 0 0 .5rem;
+    font-size: .9rem;
+}
+
+.fgan-decrypt-error [data-fgan-decrypt-ack] {
+    display: block;
+    margin-inline-start: auto;
+}
+
+/* Conflict-resolution banner (hidden by default, shown after a rejected save) */
+.fgan-conflict {
+    margin-bottom: .75rem;
+    padding: .75rem;
+    border: 1px solid #f0ad4e;
+    border-radius: .25rem;
+    background: rgba(240, 173, 78, .12);
+}
+
+.fgan-conflict-message {
+    margin: 0 0 .5rem;
+    font-size: .9rem;
+}
+
+.fgan-conflict-preview {
+    margin-bottom: .5rem;
+}
+
+.fgan-conflict-preview summary {
+    cursor: pointer;
+    font-size: .85rem;
+    color: inherit;
+    opacity: .85;
+}
+
+.fgan-conflict-preview summary:hover {
+    opacity: 1;
+}
+
+.fgan-conflict-server {
+    margin-top: .5rem;
+    min-height: auto;
+}
+
+/* This preview is always read-only by design (not a loading state),
+   so it keeps the default cursor instead of the "wait" cursor above. */
+.fgan-conflict-server:read-only {
+    cursor: default;
+}
+
+.fgan-conflict-server-decrypt-error {
+    margin: .5rem 0 0;
+    font-size: .85rem;
+    font-style: italic;
+    opacity: .85;
+}
+
+.fgan-conflict-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: .5rem;
+}
+
+.fgan-panel-footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: .75rem;
+    margin-top: .6rem;
+}
+
+.fgan-view-only-notice {
+    margin: 0;
+    font-size: .85rem;
+    font-style: italic;
+    opacity: .75;
+    text-align: end;
+}
+
+.fgan-panel-footer-view-only {
+    justify-content: space-between;
+}
+
+.fgan-status {
+    font-size: .85rem;
+    opacity: .85;
+}
+
+.fgan-status.fgan-success {
+    color: #2f7d32;
+}
+
+.fgan-status.fgan-error {
+    color: #c52827;
+}
+
+body.fgan-open {
+    overflow: hidden;
+}
+
+/* Key-rotation maintenance panel - a collapsed <details> inside the modal,
+   visually separated from the everyday note-taking UI above it. */
+.fgan-rotate {
+    margin: 1rem 1rem 0;
+    padding-bottom: .75rem;
+    border-top: 1px solid rgba(0, 0, 0, .1);
+}
+
+.fgan-rotate summary {
+    cursor: pointer;
+    padding-top: .75rem;
+    font-size: .85rem;
+    opacity: .75;
+}
+
+.fgan-rotate summary:hover {
+    opacity: 1;
+}
+
+.fgan-rotate-intro {
+    margin: .6rem 0;
+    font-size: .85rem;
+    opacity: .85;
+}
+
+.fgan-rotate label {
+    display: block;
+    font-size: .85rem;
+    margin-bottom: .25rem;
+}
+
+.fgan-rotate input[type="password"] {
+    width: 100%;
+    max-width: 24rem;
+    padding: .4rem .6rem;
+    border: 1px solid rgba(0, 0, 0, .2);
+    border-radius: .25rem;
+    font-family: var(--bs-font-monospace, monospace);
+}
+
+.fgan-rotate-actions {
+    margin-top: .6rem;
+}
+
+.fgan-rotate-result {
+    margin: .6rem 0 0;
+    font-size: .85rem;
+}
+

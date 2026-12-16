@@ -1,0 +1,5 @@
+-- No DDL change - Markdown preview is a purely client-side rendering
+-- feature (a new plugin parameter, not a new column). The stored note is
+-- always the raw plain-text/Markdown source the user typed. File present
+-- purely to keep #__schemas.version_id in lockstep with the manifest
+-- <version>.

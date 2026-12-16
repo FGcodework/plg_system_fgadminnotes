@@ -1,0 +1,3 @@
+-- No DDL change - rate limiting is backed by Joomla's own cache layer
+-- (no new column or table). File present purely to keep
+-- #__schemas.version_id in lockstep with the manifest <version>.

@@ -1,0 +1,4 @@
+-- No DDL change - this version adds onUserAfterDelete() cleanup logic only
+-- (application code, not schema). File present purely to keep
+-- #__schemas.version_id in lockstep with the manifest <version>, per the
+-- convention established in 1.3.5.

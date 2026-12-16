@@ -1,0 +1,8 @@
+# Keep `git archive` / GitHub "Source code" downloads minimal: dev-only files
+# are not part of the installable plugin (the manifest <files> does not list
+# them either).
+/tests              export-ignore
+/phpunit.xml.dist   export-ignore
+/.gitattributes     export-ignore
+/.gitignore         export-ignore
+/README.md          export-ignore

@@ -1,0 +1,3 @@
+-- No DDL change - key rotation reuses the existing note/revision columns.
+-- File present purely to keep #__schemas.version_id in lockstep with the
+-- manifest <version>.

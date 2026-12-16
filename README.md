@@ -1,0 +1,178 @@
+# FG Admin Notes (plg_system_fgadminnotes)
+
+A native Joomla 6 system plugin that adds **shared and private notes** to the
+administrator back-end - a button in the Atum header opens a small modal where
+you can read and edit them without leaving the page. Part of the FG series of
+Joomla extensions. Inspired by Quick Admin Notes by Kubik-Rubik.
+
+Changes between versions are listed in [CHANGELOG.md](CHANGELOG.md).
+
+## Features
+
+- **Shared note** (one for all permitted back-end users) and **private note**
+  (one per user), each in its own tab.
+- Saving over AJAX (`com_ajax`, CSRF token) - the page is never left;
+  `Ctrl+S` saves the active tab; "Save" keeps the modal open, "Save & Close"
+  closes it.
+- **Optional encryption**: AES-256-CBC + HMAC-SHA256 (encrypt-then-MAC) with
+  keys derived from the `secret` in `configuration.php`; private notes use a
+  per-user key.
+- **Conflict-safe**: optimistic locking via a `revision` column. If someone
+  else saved first you get a banner with the current server version and the
+  choice to load it or overwrite it - nothing is lost silently.
+- Unsaved-text protection: reloads never overwrite a field you are typing in,
+  the modal asks before closing with unsaved changes, and the browser warns
+  when you leave the page.
+- "Last edited by {name}, {date}" under every note.
+- Optional **Markdown preview** (bold, italic, code, links, lists, headings,
+  quotes) - the stored note is always your plain source text.
+- Separate permission for **editing** the shared note (read-only for everyone
+  else).
+- Accessible: labelled fields, ARIA tabs with arrow-key navigation, focus
+  trap, `inert` background, live status messages.
+- Settings: allowed user groups, excluded components, button style (icon +
+  text / icon / text), icon CSS class (IcoMoon or Font Awesome), button label,
+  Markdown preview, save rate limit.
+- The button is placed in the Atum header (`.header-items`); if there is no
+  header it falls back to a fixed button at the bottom right.
+- English and Slovak language files.
+
+## Requirements
+
+- Joomla 6, PHP 8.3 or newer.
+- **MySQL or MariaDB.** Other database drivers are not supported: the plugin
+  deliberately stays hidden on them instead of failing on a missing table.
+  (To add PostgreSQL you would need `sql/install.postgresql.sql`, the matching
+  uninstall file, `<file driver="postgresql">` entries in the manifest and a
+  review of every query for MySQL-specific syntax.)
+
+## Installation
+
+1. Download `plg_system_fgadminnotes_vX.Y.Z.zip` from the
+   [releases](https://github.com/FGcodework/plg_system_fgadminnotes/releases).
+2. Install it in **System -> Install -> Extensions**.
+3. Enable **System - FG Admin Notes** in **System -> Plugins**.
+
+Updates are delivered through Joomla's update system (the manifest registers
+`updates.xml` from this repository as an update server).
+
+## Configuration
+
+| Setting | Default | Meaning |
+|---|---|---|
+| Show shared note / Show private note | on / on | Enable each note type; if both are off the plugin does nothing. |
+| Encrypt notes | on | Encrypt notes in the database. Existing rows keep an `encrypted` flag, so switching the option is safe; the new state applies on the next save. |
+| User groups | none (everyone permitted) | Who gets the button and can read notes. |
+| Groups allowed to edit the shared note | inherit | Empty = same as "User groups"; otherwise a stricter subset. Enforced on the server. |
+| Excluded components | - | Comma-separated `option` values where the button is not shown. |
+| Markdown preview | on | Show the Preview/Edit toggle. |
+| Button style, icon class, label | full, `icon-pencil-alt`, "Admin Notes" | Appearance of the header button. |
+| Max. saves per window / Window (seconds) | 20 / 60 | Per-user save rate limit; max 0 disables it. |
+
+## Markdown preview
+
+Supported syntax: `**bold**` / `__bold__`, `*italic*` / `_italic_`,
+`` `code` ``, `[text](url)` (http, https and mailto only), `- ` / `* ` bullet
+lists, `1. ` numbered lists, `#` / `##` / `###` headings (rendered as h4-h6),
+`> ` quotes, and paragraphs separated by a blank line. The source is
+HTML-escaped first and only a small fixed set of tags is produced, so note
+content can never become executable HTML.
+
+## Security notes
+
+- **Encryption**: separate AES and HMAC subkeys are derived from a master key
+  (`HMAC(context, secret)`, context `fgadminnotes-shared` or
+  `fgadminnotes-user-N`). Payloads are versioned (`fgan:v1:...`); the older
+  `qan:v1:` and the unprefixed pre-1.2.8 formats are still readable and are
+  rewritten in the current format on the next save.
+- **Changing the `secret`** in `configuration.php` makes encrypted notes
+  unreadable. The plugin shows an explicit error and keeps the field locked
+  rather than displaying garbage or silently overwriting the data. Use the key
+  rotation helper (below) to migrate.
+- **Endpoint hardening**: POST only, CSRF token only in the request body,
+  `Cache-Control: no-store`, strict `task` / `type` validation, permission
+  checks on the server (the UI is never the security boundary), unexpected
+  errors are logged (category `plg_system_fgadminnotes`) and replaced by a
+  generic message for the browser.
+- **Rate limiting**: saves are throttled per user with Joomla's cache. It
+  fails open - a cache problem never blocks a legitimate save.
+- **Content-Security-Policy friendly**: no inline script, inline event
+  handler, `eval()` or dynamically created `<script>`; JS and CSS are loaded
+  only through the Joomla web asset manager. A `script-src 'self'` policy is
+  enough for the plugin itself (the rest of your administrator must also be
+  free of inline scripts).
+- **Orphaned notes**: private notes of deleted users are removed
+  automatically (on user deletion, plus an occasional sweep for rows removed
+  outside Joomla).
+
+## Key rotation (after changing the site secret)
+
+If you change `secret` in `configuration.php`, re-encrypt the notes with the
+**old** secret as input. Rows that cannot be decrypted with it are left
+untouched and reported as skipped. The whole run is one database transaction:
+on any failure nothing is changed.
+
+**In the back-end** (Super Users only): open the notes modal, expand
+"Maintenance", enter the old secret and run the rotation. The old secret is
+sent only in the POST body and cleared from the field afterwards.
+
+**On the command line:**
+
+```
+php plugins/system/fgadminnotes/cli/rotate-key.php
+```
+
+You are asked for the old secret with hidden input. `--old-secret="..."` is
+available for scripts, but it can end up in your shell history. Exit codes:
+`0` success, `1` error (rolled back), `2` nothing could be decrypted with the
+given secret (usually the wrong old secret).
+
+> The CLI script follows the bootstrap of Joomla's own `cli/joomla.php` and its
+> secret prompt is tested, but it has not been run against a live Joomla
+> installation. Try it first on a copy of the database.
+
+## Technical overview
+
+- `services/provider.php` - dependency-injection provider.
+- `src/Extension/Fgadminnotes.php` - the plugin (`SubscriberInterface`,
+  typed events, `DatabaseAwareTrait`): AJAX endpoint, permissions, locking,
+  rate limit, markup.
+- `src/Extension/NoteCipher.php` - encryption, with no Joomla dependency.
+- `src/Extension/NoteDecryptionException.php`.
+- `media/js`, `media/css` - modal logic and styles (prefix `fgan-`).
+- `cli/rotate-key.php` - command-line key rotation.
+- `sql/` - install, uninstall and per-version update files. Every release has a
+  matching file in `sql/updates/mysql/` (comment-only when there is no schema
+  change) so `#__schemas` stays in step with the manifest version.
+- Table `#__fgadminnotes`: `user_id` `0` is the shared note, otherwise the
+  owner's Joomla user id (unique), plus `note`, `encrypted`, `revision`,
+  `modified`, `modified_by`.
+- AJAX endpoint:
+  `index.php?option=com_ajax&group=system&plugin=fgadminnotes&format=json`
+  (`task=load`, `task=save`, `task=rotateKey`).
+- PHP namespace `FG\Plugin\System\Fgadminnotes`. To use another vendor, change
+  it in the manifest (`<namespace>`), `services/provider.php` and
+  `src/Extension/*.php`.
+
+## Development
+
+Unit tests for the encryption (all three payload formats, tampering,
+malformed input) need only PHPUnit 9+, not Joomla:
+
+```
+phpunit
+```
+
+`tests/fixtures/golden-payloads.json` holds payloads captured from earlier
+releases; if a refactoring ever stops them decrypting, existing notes on real
+sites would become unreadable.
+
+The install ZIP contains only what the manifest lists plus `CHANGELOG.md`;
+`tests/`, `phpunit.xml.dist`, this README and the git files are development
+files (see `.gitattributes`).
+
+## License
+
+GNU General Public License version 3 or later.
+
+Copyright (C) 2026 Fero.

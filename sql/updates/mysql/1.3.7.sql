@@ -1,0 +1,4 @@
+-- No DDL change - this version only renames the internal encrypted-payload
+-- version tag (qan:v1: -> fgan:v1:) for brand consistency, with backward
+-- compatible reads of the old tag. File present purely to keep
+-- #__schemas.version_id in lockstep with the manifest <version>.

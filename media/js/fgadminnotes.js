@@ -1,0 +1,1022 @@
+/**
+ * FG Admin Notes - back-end notes modal
+ * (C) 2026 Fero - GPLv3
+ */
+(() => {
+    'use strict';
+
+    // A small, deliberately limited Markdown-like renderer for the optional
+    // "Preview" toggle - NOT a full CommonMark implementation, and never
+    // touches what actually gets saved (the stored note is always the raw
+    // source text the user typed; this only ever builds a throwaway HTML
+    // string for display). Supports: **bold**/__bold__, *italic*/_italic_,
+    // `code`, [text](url) links (http/https/mailto only), "- "/"* " bullet
+    // lists, "1. " numbered lists, "# ".."### " headings, "> " quotes, and
+    // blank-line-separated paragraphs.
+    //
+    // Security: the ENTIRE source is HTML-escaped first, before any
+    // Markdown syntax is interpreted. Every tag this renderer subsequently
+    // produces is one of a small, hardcoded set (<strong>, <em>, <code>,
+    // <a>, <ul>/<ol>/<li>, <h4>-<h6>, <blockquote>, <p>, <br>) - there is no
+    // path from note content to arbitrary/raw HTML, so a note containing
+    // "<script>...</script>" (or any other markup) always renders as inert,
+    // visible text, never executes.
+    const escapeHtml = (str) => str
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+
+    // Only a fully-qualified http(s)/mailto URL becomes a real link -
+    // anything else (javascript:, data:, a bare/relative-looking string,
+    // ...) is left as plain, unlinked (already-escaped) text instead.
+    const sanitizeUrl = (url) => {
+        const trimmed = url.trim();
+        return /^(https?:|mailto:)/i.test(trimmed) ? trimmed : null;
+    };
+
+    const renderInline = (text) => {
+        // Code spans and link targets are "stashed" behind opaque
+        // placeholders while bold/italic run, then put back. Otherwise the
+        // emphasis patterns would chew into `snake_case_code` and into URLs
+        // such as https://example.com/subor_verzia_2.pdf. The placeholder
+        // delimiters are private-use characters, stripped from the input
+        // first so a note cannot forge one.
+        const stash = [];
+        const hold = (html) => `\uE000${stash.push(html) - 1}\uE001`;
+
+        let out = text.replace(/[\uE000\uE001]/g, '');
+
+        // Inline code first; its (already escaped) content is never
+        // reinterpreted as bold/italic/link syntax.
+        out = out.replace(/`([^`]+)`/g, (m, code) => hold(`<code>${code}</code>`));
+
+        // [text](url): the URL may contain one level of balanced parentheses
+        // (e.g. https://sk.wikipedia.org/wiki/Joomla_(CMS)). Stash only the opening/closing <a> tags (which carry
+        // the URL); the label stays in the text so it can still be
+        // bold/italic. The whole source was escaped up front, so `url` can
+        // never contain a literal quote to break out of href="...".
+        out = out.replace(/\[([^\]]+)\]\(((?:[^()]|\([^()]*\))+)\)/g, (m, label, url) => {
+            const safeUrl = sanitizeUrl(url);
+            return safeUrl && !/[\uE000\uE001]/.test(safeUrl)
+                ? `${hold(`<a href="${safeUrl}" target="_blank" rel="noopener noreferrer">`)}${label}${hold('</a>')}`
+                : m;
+        });
+
+        // Bold before italic, so **x** isn't partially eaten by the italic
+        // pattern first. Underscore forms only count at a word boundary, so
+        // identifiers like user_id or plg_system_x stay literal.
+        out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+        out = out.replace(/(^|[^\w])__([^_]+)__(?!\w)/g, '$1<strong>$2</strong>');
+        out = out.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+        out = out.replace(/(^|[^\w])_([^_]+)_(?!\w)/g, '$1<em>$2</em>');
+
+        return out.replace(/\uE000(\d+)\uE001/g, (m, i) => stash[Number(i)]);
+    };
+
+    const renderBlock = (block) => {
+        const trimmed = block.trim();
+
+        if (!trimmed) {
+            return '';
+        }
+
+        const lines = trimmed.split('\n');
+
+        // Heading: a single-line block starting with 1-3 '#' + a space.
+        // Mapped to h4-h6 (not h1-h3) so it never outranks the modal's own
+        // <h2> title or the admin page's own heading structure.
+        if (lines.length === 1) {
+            const heading = lines[0].match(/^(#{1,3})\s+(.*)$/);
+            if (heading) {
+                const level = heading[1].length + 3;
+                return `<h${level}>${renderInline(heading[2])}</h${level}>`;
+            }
+        }
+
+        // Blockquote: every line starts with "&gt;" (a literal '>' becomes
+        // this once escapeHtml() has already run over the whole source).
+        if (lines.every((l) => /^&gt;\s?/.test(l))) {
+            const content = lines.map((l) => renderInline(l.replace(/^&gt;\s?/, ''))).join('<br>');
+            return `<blockquote>${content}</blockquote>`;
+        }
+
+        // Unordered list: every line starts with "- " or "* ".
+        if (lines.every((l) => /^[-*]\s+/.test(l))) {
+            const items = lines.map((l) => `<li>${renderInline(l.replace(/^[-*]\s+/, ''))}</li>`).join('');
+            return `<ul>${items}</ul>`;
+        }
+
+        // Ordered list: every line starts with "N. ".
+        if (lines.every((l) => /^\d+\.\s+/.test(l))) {
+            const items = lines.map((l) => `<li>${renderInline(l.replace(/^\d+\.\s+/, ''))}</li>`).join('');
+            return `<ol>${items}</ol>`;
+        }
+
+        // Plain paragraph: single newlines within the block become <br>.
+        return `<p>${lines.map(renderInline).join('<br>')}</p>`;
+    };
+
+    const renderMarkdown = (source) => {
+        const escaped = escapeHtml(source);
+        return escaped.split(/\n{2,}/).map(renderBlock).filter(Boolean).join('\n');
+    };
+
+    const init = () => {
+        const options = Joomla.getOptions('plg_system_fgadminnotes');
+
+        if (!options) {
+            return;
+        }
+
+        const trigger = document.getElementById('fgan-trigger');
+        const overlay = document.getElementById('fgan-overlay');
+        const modal   = document.getElementById('fgan-modal');
+
+        if (!trigger || !modal || !overlay) {
+            return;
+        }
+
+        // Try to place the trigger button into the admin header (Atum),
+        // otherwise it stays fixed at the bottom right (CSS fallback).
+        // Native structure: .header-item > .header-item-content > button
+        const headerItems = document.querySelector('.header-items');
+
+        if (headerItems) {
+            const wrapper = document.createElement('div');
+            wrapper.className = 'header-item fgan-header-item';
+
+            const content = document.createElement('div');
+            content.className = 'header-item-content';
+            content.appendChild(trigger);
+            wrapper.appendChild(content);
+
+            headerItems.insertBefore(wrapper, headerItems.firstChild);
+            trigger.classList.add('fgan-in-header');
+        }
+
+        const dirty = { shared: false, private: false };
+        const revision = { shared: 0, private: 0 };
+        const decryptBlocked = { shared: false, private: false };
+
+        // Overlapping-save protection (see saveNote()): a pending flag to
+        // block a second save from ever starting, a monotonic per-type
+        // request id so a response can recognise it's been superseded, and
+        // an AbortController per type to actually cancel an abandoned
+        // request rather than just ignoring its eventual response.
+        const savePending = { shared: false, private: false };
+        const saveRequestId = { shared: 0, private: 0 };
+        const saveAbortControllers = { shared: null, private: null };
+
+        // Distinguishes a genuine, server-provided error message (always
+        // safe to show directly - see onAjaxFgadminnotes()'s sanitizing
+        // try/catch on the PHP side) from a raw HTTP-level failure where
+        // there is no server message to trust (e.g. the request never even
+        // reached PHP). Only the former should replace the generic
+        // options.text.saveError/loadError fallback text.
+        class FganAjaxError extends Error {
+            constructor(message, hasServerMessage) {
+                super(message);
+                this.hasServerMessage = hasServerMessage;
+            }
+        }
+
+        const ajax = (params, signal) => {
+            const url = new URL(options.ajaxUrl, window.location.origin + window.location.pathname.replace(/[^/]*$/, ''));
+            const body = new URLSearchParams(params);
+            body.set(options.token, '1');
+
+            // Always POST, everything (task, type, note, revision, the CSRF
+            // token) in the body - never in the URL, so none of it ends up
+            // in server/proxy access logs or browser history. `cache:
+            // 'no-store'` stops the browser itself from caching a response
+            // that can contain note content, on top of the server's own
+            // Cache-Control: no-store header. `signal` (when passed) lets
+            // the caller abort this request outright, e.g. a save that gets
+            // superseded by a newer one before it completes.
+            return fetch(url.toString(), {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
+                body: body.toString(),
+                credentials: 'same-origin',
+                cache: 'no-store',
+                signal
+            }).then((response) => {
+                if (!response.ok) {
+                    // No JSON body to trust here - purely an HTTP-level
+                    // failure (e.g. a proxy/webserver error before PHP ran).
+                    throw new FganAjaxError(`HTTP ${response.status}`, false);
+                }
+                return response.json();
+            }).then((json) => {
+                if (!json.success) {
+                    // The server's own message - already sanitized and
+                    // localized server-side (see onAjaxFgadminnotes()),
+                    // so it's always safe and far more specific than a
+                    // blanket "Save/Load failed" (expired session, invalid
+                    // token, missing permission, note too long, ...).
+                    throw new FganAjaxError(json.message || 'Error', true);
+                }
+                return json.data;
+            });
+        };
+
+        const setSaveButtonsDisabled = (type, disabled) => {
+            modal.querySelectorAll(`[data-fgan-save="${type}"]`).forEach((btn) => {
+                btn.disabled = disabled;
+            });
+        };
+
+        // Prefer the server's own message (specific, already sanitized and
+        // localized - see FganAjaxError/onAjaxFgadminnotes()) over the
+        // generic fallback text, whenever one is actually available.
+        const errorMessage = (err, fallback) => (
+            (err instanceof FganAjaxError && err.hasServerMessage && err.message) ? err.message : fallback
+        );
+
+        const showDecryptError = (type) => {
+            const banner = modal.querySelector(`[data-fgan-decrypt-error="${type}"]`);
+            const textarea = modal.querySelector(`[data-fgan-note="${type}"]`);
+
+            if (banner) {
+                banner.hidden = false;
+            }
+
+            // Leave the field blank rather than showing a misleading "empty
+            // note" - the server sent note: null specifically to distinguish
+            // this from a genuinely empty note.
+            if (textarea) {
+                exitPreview(type);
+                textarea.value = '';
+                textarea.readOnly = true;
+                textarea.classList.add('fgan-blocked');
+            }
+
+            decryptBlocked[type] = true;
+            setSaveButtonsDisabled(type, true);
+        };
+
+        const hideDecryptError = (type) => {
+            const banner = modal.querySelector(`[data-fgan-decrypt-error="${type}"]`);
+            const textarea = modal.querySelector(`[data-fgan-note="${type}"]`);
+
+            if (banner) {
+                banner.hidden = true;
+            }
+
+            if (textarea) {
+                textarea.classList.remove('fgan-blocked');
+            }
+
+            decryptBlocked[type] = false;
+            setSaveButtonsDisabled(type, false);
+        };
+
+        const setStatus = (type, text, cssClass) => {
+            const el = modal.querySelector(`[data-fgan-status="${type}"]`);
+            if (el) {
+                el.textContent = text || '';
+                el.className = `fgan-status ${cssClass || ''}`;
+            }
+        };
+
+        // Fills in a {name}/{date} template with a locale-formatted date -
+        // the date has to be formatted client-side (the admin's own
+        // browser locale and timezone), so this can't be done fully
+        // server-side. Returns null when there's nothing to show yet (a
+        // note that has never been saved has no modified/modifiedBy at all).
+        const formatMeta = (template, name, isoDate) => {
+            if (!name || !isoDate) {
+                return null;
+            }
+
+            const date = new Date(isoDate);
+
+            if (Number.isNaN(date.getTime())) {
+                return null;
+            }
+
+            const formatted = date.toLocaleString(document.documentElement.lang || undefined, {
+                dateStyle: 'medium',
+                timeStyle: 'short'
+            });
+
+            return template.replace('{name}', name).replace('{date}', formatted);
+        };
+
+        const setMeta = (type, modified, modifiedBy) => {
+            const el = modal.querySelector(`[data-fgan-meta="${type}"]`);
+            if (!el) {
+                return;
+            }
+
+            const text = formatMeta(options.text.metaTemplate, modifiedBy, modified);
+
+            if (text) {
+                el.textContent = text;
+                el.hidden = false;
+            } else {
+                el.hidden = true;
+            }
+        };
+
+        const setConflictMeta = (type, modified, modifiedBy) => {
+            const el = modal.querySelector(`[data-fgan-conflict-meta="${type}"]`);
+            if (!el) {
+                return;
+            }
+
+            const text = formatMeta(options.text.conflictMetaTemplate, modifiedBy, modified);
+
+            if (text) {
+                el.textContent = text;
+                el.hidden = false;
+            } else {
+                el.hidden = true;
+            }
+        };
+
+        const loadNotes = () => {
+            const textareas = modal.querySelectorAll('.fgan-textarea[data-fgan-note]');
+
+            // Protection 1: block typing while the fetch is in flight, so a
+            // fast typist can't have their draft overwritten below. Skipped
+            // for a field that already has unsaved edits (dirty) - it will
+            // never be touched by this load regardless (see Protection 2),
+            // so there is nothing to protect it against and no reason to
+            // freeze it even briefly on every reopen.
+            textareas.forEach((el) => {
+                if (!dirty[el.dataset.fganNote]) {
+                    el.readOnly = true;
+                }
+            });
+
+            ['shared', 'private'].forEach((t) => {
+                setStatus(t, options.text.loading);
+                if (!dirty[t]) {
+                    hideConflict(t);
+                }
+            });
+
+            ajax({ task: 'load' })
+                .then((data) => {
+                    // com_ajax wraps plugin results in an array
+                    const result = Array.isArray(data) ? data[0] : data;
+
+                    ['shared', 'private'].forEach((type) => {
+                        const textarea = modal.querySelector(`[data-fgan-note="${type}"]`);
+                        const entry = result && result[type];
+
+                        if (!entry) {
+                            setStatus(type, '');
+                            return;
+                        }
+
+                        // Never touch a field the user is actively editing -
+                        // not to overwrite its value, and not to slap a
+                        // decrypt-error banner over their in-progress text
+                        // either. It's re-evaluated the next time this loads
+                        // with nothing unsaved (e.g. after they save or
+                        // discard their changes).
+                        if (dirty[type]) {
+                            setStatus(type, '');
+                            return;
+                        }
+
+                        if (entry.decryptError) {
+                            // Data exists but can't be authenticated/decrypted
+                            // (corrupted, tampered, or the site secret
+                            // changed). Never treat this as an empty note -
+                            // block the field until the user explicitly
+                            // acknowledges the risk (see the ack handler).
+                            revision[type] = entry.revision || 0;
+                            showDecryptError(type);
+                            // Who/when last touched the note is still valid,
+                            // known metadata even though the content itself
+                            // can't be read right now.
+                            setMeta(type, entry.modified, entry.modifiedBy);
+                            setStatus(type, '');
+                            return;
+                        }
+
+                        // A field that was previously blocked (e.g. the modal
+                        // was reopened after the secret got fixed) unblocks
+                        // itself on a clean load.
+                        if (decryptBlocked[type]) {
+                            hideDecryptError(type);
+                        }
+
+                        if (textarea) {
+                            exitPreview(type);
+                            textarea.value = entry.note || '';
+                            revision[type] = entry.revision || 0;
+                        }
+
+                        setMeta(type, entry.modified, entry.modifiedBy);
+                        setStatus(type, '');
+                    });
+                })
+                .catch((err) => {
+                    const msg = errorMessage(err, options.text.loadError);
+                    ['shared', 'private'].forEach((t) => setStatus(t, msg, 'fgan-error'));
+                })
+                .finally(() => {
+                    // Fields blocked by a decrypt error stay read-only until
+                    // the user explicitly acknowledges via showDecryptError()'s
+                    // ack button. Fields marked data-fgan-view-only are
+                    // permanently read-only for this user (no shared-edit
+                    // permission) - neither is unlocked here.
+                    textareas.forEach((el) => {
+                        const type = el.dataset.fganNote;
+                        if (el.dataset.fganViewOnly === '1') {
+                            return;
+                        }
+                        if (!type || !decryptBlocked[type]) {
+                            el.readOnly = false;
+                        }
+                    });
+                });
+        };
+
+        const showConflict = (type, serverNote, serverRevision, serverDecryptError, serverModified, serverModifiedBy) => {
+            const banner = modal.querySelector(`[data-fgan-conflict="${type}"]`);
+            const preview = modal.querySelector(`[data-fgan-conflict-server="${type}"]`);
+            const errorMsg = modal.querySelector(`[data-fgan-conflict-server-decrypt-error="${type}"]`);
+            const reloadBtn = modal.querySelector(`[data-fgan-conflict-resolve="reload"][data-fgan-conflict-type="${type}"]`);
+
+            if (serverDecryptError) {
+                // Nothing valid to preview or load - disable "load current
+                // version" so it can't silently replace the field with an
+                // empty string. "Overwrite anyway" remains a deliberate,
+                // explicit choice the user can still make.
+                if (preview) {
+                    preview.hidden = true;
+                    preview.value = '';
+                }
+                if (errorMsg) {
+                    errorMsg.hidden = false;
+                }
+                if (reloadBtn) {
+                    reloadBtn.disabled = true;
+                }
+                // Who/when is still valid metadata even without the content.
+                setConflictMeta(type, serverModified, serverModifiedBy);
+            } else {
+                if (preview) {
+                    preview.hidden = false;
+                    preview.value = serverNote || '';
+                }
+                if (errorMsg) {
+                    errorMsg.hidden = true;
+                }
+                if (reloadBtn) {
+                    reloadBtn.disabled = false;
+                }
+                setConflictMeta(type, serverModified, serverModifiedBy);
+            }
+
+            if (banner) {
+                banner.hidden = false;
+                banner.dataset.fganServerRevision = String(serverRevision || 0);
+            }
+        };
+
+        const hideConflict = (type) => {
+            const banner = modal.querySelector(`[data-fgan-conflict="${type}"]`);
+            if (banner) {
+                banner.hidden = true;
+            }
+        };
+
+        const saveNote = (type, closeAfter = false) => {
+            const textarea = modal.querySelector(`[data-fgan-note="${type}"]`);
+
+            if (!textarea) {
+                return;
+            }
+
+            // Never let two save requests for the same field race each
+            // other. Buttons are disabled below for the normal click path,
+            // but this guard also covers any other trigger (Ctrl+S, the
+            // conflict banner's "overwrite anyway") firing while a save for
+            // this type is already in flight - the extra trigger is simply
+            // ignored; the user can act again once the current save settles.
+            if (savePending[type]) {
+                return;
+            }
+
+            // Defensive cleanup only - savePending above should already
+            // prevent a previous request for this type from still being in
+            // flight here, but abort it outright if one somehow is.
+            if (saveAbortControllers[type]) {
+                saveAbortControllers[type].abort();
+            }
+
+            const controller = new AbortController();
+            saveAbortControllers[type] = controller;
+
+            const myRequestId = ++saveRequestId[type];
+            savePending[type] = true;
+            setSaveButtonsDisabled(type, true);
+
+            setStatus(type, options.text.loading);
+
+            ajax({
+                task: 'save',
+                type,
+                note: textarea.value,
+                revision: String(revision[type] || 0)
+            }, controller.signal)
+                .then((data) => {
+                    // A newer save for this type has since started (should
+                    // be unreachable given the guard above, but this is the
+                    // safety net) - discard this stale response entirely;
+                    // the newer request owns this field's state from here.
+                    if (myRequestId !== saveRequestId[type]) {
+                        return;
+                    }
+
+                    const result = Array.isArray(data) ? data[0] : data;
+
+                    if (result && result.conflict) {
+                        // Someone else saved a newer revision first - do NOT
+                        // overwrite anything automatically, let the user decide.
+                        setStatus(type, '');
+                        showConflict(type, result.serverNote, result.serverRevision, result.serverDecryptError, result.serverModified, result.serverModifiedBy);
+                        return;
+                    }
+
+                    hideConflict(type);
+                    dirty[type] = false;
+                    revision[type] = (result && result.revision) || revision[type];
+                    setMeta(type, result && result.modified, result && result.modifiedBy);
+                    setStatus(type, options.text.saved, 'fgan-success');
+
+                    if (closeAfter) {
+                        // Close only after a successful save; dirty flag is
+                        // already cleared, so no "unsaved changes" prompt.
+                        setTimeout(() => closeModal(), 150);
+                    } else {
+                        setTimeout(() => setStatus(type, ''), 2500);
+                    }
+                })
+                .catch((err) => {
+                    // Aborted because a newer save superseded this one -
+                    // not a real failure; the newer request's own handler
+                    // owns the status feedback from here.
+                    if ((err && err.name === 'AbortError') || myRequestId !== saveRequestId[type]) {
+                        return;
+                    }
+
+                    // On failure keep the modal open so nothing is lost
+                    setStatus(type, errorMessage(err, options.text.saveError), 'fgan-error');
+                })
+                .finally(() => {
+                    // A superseded request's own finally() must not clear
+                    // the pending state or re-enable buttons on behalf of
+                    // the newer request that's still running.
+                    if (myRequestId !== saveRequestId[type]) {
+                        return;
+                    }
+
+                    savePending[type] = false;
+                    setSaveButtonsDisabled(type, false);
+                });
+        };
+
+        // Focus/keyboard management for the modal (see openModal/closeModal
+        // and the Tab-trap in the keydown handler below):
+        // - previouslyFocusedElement: what had focus before opening, so it
+        //   can be restored on close instead of leaving focus on <body>.
+        // - inertedElements: the top-level page elements we ourselves made
+        //   inert while the modal is open, tracked so we only ever remove
+        //   inert from elements we actually added it to.
+        let previouslyFocusedElement = null;
+        let inertedElements = [];
+
+        const setBackgroundInert = (makeInert) => {
+            if (makeInert) {
+                inertedElements = Array.from(document.body.children).filter((el) => el !== overlay && el !== modal);
+                inertedElements.forEach((el) => el.setAttribute('inert', ''));
+            } else {
+                inertedElements.forEach((el) => el.removeAttribute('inert'));
+                inertedElements = [];
+            }
+        };
+
+        // Elements a keyboard user can land on inside the modal, in DOM
+        // (visual) order - used both to pick the first focus target on open
+        // and to trap Tab/Shift+Tab within the modal while it's open.
+        const isVisible = (el) => {
+            if (el.hidden || el.closest('[hidden]')) {
+                return false;
+            }
+            const style = window.getComputedStyle(el);
+            return style.display !== 'none' && style.visibility !== 'hidden';
+        };
+
+        const getFocusableElements = () => Array.from(
+            modal.querySelectorAll('a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), summary, [tabindex]')
+        )
+            // A roving-tabindex control (e.g. the currently unselected tab
+            // button, per the ARIA tabs pattern) is deliberately removed
+            // from the sequential Tab order - it's still reachable via
+            // ArrowLeft/Right. The base selector above matches it anyway
+            // (a <button> matches button:not([disabled]) regardless of its
+            // tabindex), so this exclusion has to be applied uniformly
+            // afterwards, not folded into just one clause of the selector.
+            .filter((el) => el.getAttribute('tabindex') !== '-1')
+            .filter(isVisible);
+
+        const openModal = () => {
+            previouslyFocusedElement = document.activeElement;
+
+            overlay.hidden = false;
+            modal.hidden = false;
+            document.body.classList.add('fgan-open');
+            trigger.setAttribute('aria-expanded', 'true');
+            setBackgroundInert(true);
+
+            // Reload every time the modal opens - not just the first time -
+            // so a shared note someone else changed since the last open is
+            // never silently stale. loadNotes() itself guarantees a field
+            // with unsaved local edits (dirty) is never touched, so this is
+            // always safe to call.
+            loadNotes();
+
+            const firstArea = modal.querySelector('.fgan-panel.active .fgan-textarea');
+            if (firstArea) {
+                firstArea.focus();
+            }
+        };
+
+        const closeModal = () => {
+            if ((dirty.shared || dirty.private) && !window.confirm(options.text.unsaved)) {
+                return;
+            }
+
+            overlay.hidden = true;
+            modal.hidden = true;
+            document.body.classList.remove('fgan-open');
+            trigger.setAttribute('aria-expanded', 'false');
+            setBackgroundInert(false);
+
+            // Return focus to whatever had it before the modal opened (the
+            // normal case), falling back to the trigger itself if that
+            // element is somehow gone from the page by now.
+            const restoreTarget = (previouslyFocusedElement && document.body.contains(previouslyFocusedElement))
+                ? previouslyFocusedElement
+                : trigger;
+            restoreTarget.focus();
+            previouslyFocusedElement = null;
+        };
+
+        trigger.addEventListener('click', openModal);
+        overlay.addEventListener('click', closeModal);
+
+        const getTabs = () => Array.from(modal.querySelectorAll('[data-fgan-tab]'));
+
+        const selectTab = (tab, moveFocusIntoPanel) => {
+            const type = tab.dataset.fganTab;
+
+            getTabs().forEach((el) => {
+                const isSelected = el === tab;
+                el.classList.toggle('active', isSelected);
+                el.setAttribute('aria-selected', isSelected ? 'true' : 'false');
+                // Roving tabindex: only the selected tab sits in the normal
+                // Tab order; the others are reachable via ArrowLeft/Right.
+                el.setAttribute('tabindex', isSelected ? '0' : '-1');
+            });
+
+            modal.querySelectorAll('.fgan-panel').forEach((el) => {
+                el.classList.toggle('active', el.dataset.fganPanel === type);
+            });
+
+            if (moveFocusIntoPanel) {
+                // Mouse click: jump straight into the note (matches the
+                // original click behaviour - clicking a tab means "I want
+                // to edit this note now").
+                const area = modal.querySelector(`[data-fgan-note="${type}"]`);
+                if (area) {
+                    area.focus();
+                }
+            } else {
+                // Arrow-key navigation: keep focus ON the tab itself, so
+                // the standard "arrow to browse tabs" pattern keeps working
+                // (jumping into the panel would strand focus there after
+                // just one keypress).
+                tab.focus();
+            }
+        };
+
+        // Forces a panel back to its editable textarea, hiding any rendered
+        // preview - used whenever textarea.value is about to change
+        // programmatically (a fresh load, or the conflict "reload" action),
+        // so a visible preview can never go silently stale while the field
+        // underneath it changes.
+        const exitPreview = (type) => {
+            const textarea = modal.querySelector(`[data-fgan-note="${type}"]`);
+            const preview = modal.querySelector(`[data-fgan-preview="${type}"]`);
+            const btn = modal.querySelector(`[data-fgan-preview-toggle="${type}"]`);
+
+            if (preview) {
+                preview.hidden = true;
+                preview.innerHTML = '';
+            }
+            if (textarea) {
+                textarea.hidden = false;
+            }
+            if (btn) {
+                btn.setAttribute('aria-pressed', 'false');
+                btn.textContent = options.text.previewToggle;
+            }
+        };
+
+        // Switches a note panel between its editable textarea and a
+        // read-only rendered preview of the same (unsaved-included)
+        // content. Never touches textarea.value - toggling back to "Edit"
+        // always shows exactly the source that was there before, dirty
+        // state and all.
+        const togglePreview = (type) => {
+            const textarea = modal.querySelector(`[data-fgan-note="${type}"]`);
+            const preview = modal.querySelector(`[data-fgan-preview="${type}"]`);
+            const btn = modal.querySelector(`[data-fgan-preview-toggle="${type}"]`);
+
+            if (!textarea || !preview || !btn) {
+                return;
+            }
+
+            const showingPreview = btn.getAttribute('aria-pressed') === 'true';
+
+            if (showingPreview) {
+                exitPreview(type);
+                textarea.focus();
+            } else {
+                // Render whatever is currently in the field right now -
+                // including any not-yet-saved edits, since previewing what
+                // you're about to save is the whole point.
+                preview.innerHTML = renderMarkdown(textarea.value);
+                textarea.hidden = true;
+                preview.hidden = false;
+                btn.setAttribute('aria-pressed', 'true');
+                btn.textContent = options.text.previewToggleEdit;
+            }
+        };
+
+        // Runs the (Super-User-only, server-enforced) key-rotation
+        // maintenance action: re-encrypts every note under the site's
+        // CURRENT secret, reading each one with the old secret typed into
+        // this field. The value never leaves this single request - cleared
+        // from the input immediately after, whatever the outcome.
+        const triggerKeyRotation = () => {
+            const secretInput = modal.querySelector('[data-fgan-rotate-secret]');
+            const resultEl = modal.querySelector('[data-fgan-rotate-result]');
+            const btn = modal.querySelector('[data-fgan-rotate-trigger]');
+
+            if (!secretInput || !resultEl || !btn) {
+                return;
+            }
+
+            const oldSecret = secretInput.value;
+
+            btn.disabled = true;
+            resultEl.hidden = false;
+            resultEl.textContent = options.text.rotateRunning;
+
+            ajax({ task: 'rotateKey', old_secret: oldSecret })
+                .then((data) => {
+                    const result = Array.isArray(data) ? data[0] : data;
+                    resultEl.textContent = options.text.rotateResult
+                        .replace('{migrated}', result.migrated)
+                        .replace('{skipped}', result.skipped)
+                        .replace('{failed}', result.failed);
+
+                    // Notes that previously failed to decrypt may be readable
+                    // now - pull the fresh state in. loadNotes() leaves any
+                    // field the user has edited (dirty) alone.
+                    if (Number(result.migrated) > 0) {
+                        loadNotes();
+                    }
+                })
+                .catch((err) => {
+                    resultEl.textContent = errorMessage(err, options.text.saveError);
+                })
+                .finally(() => {
+                    btn.disabled = false;
+                    // Never leave the typed secret sitting in the DOM any
+                    // longer than the single request it was needed for.
+                    secretInput.value = '';
+                });
+        };
+
+        modal.addEventListener('click', (e) => {
+            const closeBtn = e.target.closest('[data-fgan-close]');
+            if (closeBtn) {
+                closeModal();
+                return;
+            }
+
+            const tab = e.target.closest('[data-fgan-tab]');
+            if (tab) {
+                selectTab(tab, true);
+                return;
+            }
+
+            const previewToggle = e.target.closest('[data-fgan-preview-toggle]');
+            if (previewToggle) {
+                togglePreview(previewToggle.dataset.fganPreviewToggle);
+                return;
+            }
+
+            const rotateTrigger = e.target.closest('[data-fgan-rotate-trigger]');
+            if (rotateTrigger) {
+                triggerKeyRotation();
+                return;
+            }
+
+            const saveBtn = e.target.closest('[data-fgan-save]');
+            if (saveBtn) {
+                saveNote(saveBtn.dataset.fganSave, saveBtn.dataset.fganCloseAfter === '1');
+                return;
+            }
+
+            const ackBtn = e.target.closest('[data-fgan-decrypt-ack]');
+            if (ackBtn) {
+                const type = ackBtn.dataset.fganDecryptAck;
+                const textarea = modal.querySelector(`[data-fgan-note="${type}"]`);
+
+                hideDecryptError(type);
+
+                // PHP never renders this button for a view-only user, but
+                // keep the client consistent even if the DOM was edited by
+                // hand: a view-only field must never be made writable here.
+                if (textarea && textarea.dataset.fganViewOnly !== '1') {
+                    textarea.readOnly = false;
+                    textarea.focus();
+                }
+                return;
+            }
+
+            const resolveBtn = e.target.closest('[data-fgan-conflict-resolve]');
+            if (resolveBtn) {
+                const type = resolveBtn.dataset.fganConflictType;
+                const banner = modal.querySelector(`[data-fgan-conflict="${type}"]`);
+                const serverRevision = parseInt(banner?.dataset.fganServerRevision || '0', 10);
+
+                if (resolveBtn.dataset.fganConflictResolve === 'reload') {
+                    // Discard local edits, adopt the server's current text.
+                    const preview = modal.querySelector(`[data-fgan-conflict-server="${type}"]`);
+
+                    // Defensive: the button is disabled in this state, but
+                    // never populate the field from a preview we know is
+                    // invalid (server note failed to decrypt) even if this
+                    // handler somehow still runs.
+                    if (preview && preview.hidden) {
+                        return;
+                    }
+
+                    const textarea = modal.querySelector(`[data-fgan-note="${type}"]`);
+
+                    if (textarea) {
+                        exitPreview(type);
+                        textarea.value = preview ? preview.value : '';
+                    }
+
+                    revision[type] = serverRevision;
+                    dirty[type] = false;
+                    hideConflict(type);
+                } else {
+                    // Keep my text, but retry the save against the server's
+                    // current revision so it's accepted this time.
+                    revision[type] = serverRevision;
+                    hideConflict(type);
+                    saveNote(type, false);
+                }
+            }
+        });
+
+        modal.addEventListener('input', (e) => {
+            const area = e.target.closest('[data-fgan-note]');
+            if (area) {
+                dirty[area.dataset.fganNote] = true;
+            }
+        });
+
+        // Ctrl+S / Cmd+S saves the active tab while the modal is open
+        document.addEventListener('keydown', (e) => {
+            if (modal.hidden) {
+                return;
+            }
+
+            if (e.key === 'Escape') {
+                closeModal();
+            }
+
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+                const activePanel = modal.querySelector('.fgan-panel.active');
+                if (activePanel) {
+                    const type = activePanel.dataset.fganPanel;
+                    const textarea = modal.querySelector(`[data-fgan-note="${type}"]`);
+
+                    e.preventDefault();
+
+                    // Two states must never be saved over via the shortcut,
+                    // even though the on-screen Save buttons are already
+                    // disabled/absent for both: a view-only panel has no
+                    // Save button to begin with, and a decrypt-blocked field
+                    // is showing a deliberately blanked textarea - saving
+                    // that as-is would permanently destroy the still-present
+                    // (just undecryptable) original content.
+                    if (textarea && (textarea.dataset.fganViewOnly === '1' || decryptBlocked[type])) {
+                        return;
+                    }
+
+                    saveNote(type);
+                }
+            }
+
+            const activeTab = document.activeElement && document.activeElement.matches('[data-fgan-tab]')
+                ? document.activeElement
+                : null;
+
+            if (activeTab && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) {
+                const tabs = getTabs();
+                const currentIndex = tabs.indexOf(activeTab);
+
+                if (currentIndex === -1) {
+                    return;
+                }
+
+                let nextIndex;
+
+                if (e.key === 'ArrowLeft') {
+                    nextIndex = (currentIndex - 1 + tabs.length) % tabs.length;
+                } else if (e.key === 'ArrowRight') {
+                    nextIndex = (currentIndex + 1) % tabs.length;
+                } else if (e.key === 'Home') {
+                    nextIndex = 0;
+                } else {
+                    nextIndex = tabs.length - 1;
+                }
+
+                e.preventDefault();
+                selectTab(tabs[nextIndex], false);
+                return;
+            }
+
+            if (e.key === 'Tab') {
+                // Belt-and-suspenders alongside setBackgroundInert(): inert
+                // already stops the rest of the page from being reachable in
+                // browsers that support it, but this keeps Tab cycling
+                // correctly within the modal regardless (older browsers,
+                // or simply as a second, independent guarantee).
+                const focusable = getFocusableElements();
+
+                if (focusable.length === 0) {
+                    e.preventDefault();
+                    return;
+                }
+
+                const first = focusable[0];
+                const last = focusable[focusable.length - 1];
+                const active = document.activeElement;
+
+                if (e.shiftKey) {
+                    if (active === first || !modal.contains(active)) {
+                        e.preventDefault();
+                        last.focus();
+                    }
+                } else if (active === last || !modal.contains(active)) {
+                    e.preventDefault();
+                    first.focus();
+                }
+            }
+        });
+
+        // Closing the modal (its own close button/overlay/Escape) already
+        // confirms via closeModal()'s window.confirm() when something is
+        // dirty. This covers every OTHER way to lose that unsaved text:
+        // navigating to a different admin page, refreshing, or closing the
+        // tab/browser. Only registers the prompt when there is actually
+        // something unsaved - never nags on a clean page.
+        window.addEventListener('beforeunload', (e) => {
+            if (!dirty.shared && !dirty.private) {
+                return;
+            }
+
+            // Modern browsers ignore any custom text and show their own
+            // generic message, but both preventDefault() and setting
+            // returnValue are needed for the prompt to appear consistently
+            // across browsers.
+            e.preventDefault();
+            e.returnValue = '';
+        });
+    };
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', init);
+    } else {
+        init();
+    }
+})();

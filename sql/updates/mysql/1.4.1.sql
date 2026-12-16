@@ -1,0 +1,4 @@
+-- No DDL change, no functional code change - README-only documentation of
+-- an audit confirming CSP-friendliness (no inline JS needed). File present
+-- purely to keep #__schemas.version_id in lockstep with the manifest
+-- <version>.

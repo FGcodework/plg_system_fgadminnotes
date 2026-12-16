@@ -1,0 +1,13 @@
+-- Baseline schema-version marker, no DDL change.
+--
+-- install.mysql.sql already creates the complete current schema (including
+-- the `revision` column), so there is nothing to alter here. This file's
+-- sole purpose is to make #__schemas.version_id resolve to 1.3.5 after a
+-- fresh install (Joomla sets it to the highest-numbered file present under
+-- sql/updates/<driver>/, not to the manifest <version> directly), and to
+-- give any future schema change a version to build forward from.
+--
+-- Convention from here on: every version bump that changes anything in this
+-- plugin should get a matching file in this folder (even an empty one like
+-- this, when there's no actual DDL change), so #__schemas stays in lockstep
+-- with the manifest <version> - per Joomla's own recommended practice.

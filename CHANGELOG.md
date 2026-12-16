@@ -1,0 +1,110 @@
+# Changelog
+
+All notable changes to **FG Admin Notes** (`plg_system_fgadminnotes`). The
+format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+Versions before 1.3.0 were developed as "Quick Admin Notes"; dates are listed
+from 1.6.1 on.
+
+## [1.7.2] - 2026-12-16
+
+### Added
+- `CHANGELOG.md` is shipped in the install package; README rewritten in English.
+
+### Fixed
+- Payload length is validated before key derivation (at least 64 bytes,
+  ciphertext a multiple of 16).
+- CLI key rotation: Ctrl+C at the secret prompt no longer leaves the terminal
+  with echo off.
+- Markdown links accept one level of parentheses in the URL
+  (e.g. `.../Joomla_(CMS)`).
+- "Acknowledge decryption error" can no longer unlock a view-only field.
+
+## [1.7.1] - 2026-12-15
+
+### Added
+- Update server entry in the manifest.
+
+### Changed
+- Settings form hides options that have no effect (`showon`); explicit
+  `filter="string"` on text fields.
+
+## [1.7.0] - 2026-12-15
+
+### Changed
+- Encryption moved to a Joomla-independent `NoteCipher` class (formats unchanged).
+
+### Added
+- PHPUnit tests for all payload formats.
+
+## [1.6.2] - 2026-12-15
+
+### Changed
+- Key rotation "old secret" field opts out of password managers.
+
+## [1.6.1] - 2026-12-15
+
+### Fixed
+- Insert-race retry now also works with the PDO MySQL driver.
+- Key rotation is atomic (single transaction with row locks; rolled back on failure).
+- Markdown no longer mangles `` `snake_case` `` code and URLs containing underscores.
+- Notes reload after a successful key rotation.
+- CLI exits with code 2 when nothing could be decrypted; `stty` only used on a real TTY.
+
+## [1.6.0] - Development (1.3.1 - 1.6.0)
+
+Versions 1.3.1 to 1.6.0 are merged here.
+
+### Added
+- Key rotation helper for changing the site `secret`: Super User panel in the
+  modal and `cli/rotate-key.php`.
+- Optional Markdown preview (bold, italic, code, links, lists, headings,
+  quotes), safely escaped.
+- Per-user save rate limit (`rate_limit_max_saves`, `rate_limit_window_seconds`);
+  fails open.
+- "Last edited by {name}, {date}" under each note.
+- Private notes are removed when their user is deleted, plus a periodic
+  cleanup of notes whose user no longer exists.
+
+### Changed
+- Internal prefix `qan-` renamed to `fgan-`; encrypted payload prefix is now
+  `fgan:v1:` (`qan:v1:` still readable); default button label "Admin Notes".
+- MySQL/MariaDB-only support is enforced and schema versioning restored.
+- Documented Content-Security-Policy friendliness (no inline scripts needed).
+
+### Fixed
+- Modal markup is injected once (before the last `</body>`), not at every
+  occurrence.
+- No assets or page scanning when both note types are disabled.
+- Outdated default label in language strings; placeholder `authorEmail`.
+
+## [1.3.0] - Rebrand to the FG series
+
+### Changed
+- Renamed to "System - FG Admin Notes" (element `fgadminnotes`, namespace
+  `FG\Plugin\System\Fgadminnotes`, table `#__fgadminnotes`). Install as a new
+  extension; data from the old plugin is not migrated.
+
+## [1.2.13] - Initial development (1.0.0 - 1.2.13)
+
+Developed as "Quick Admin Notes"; individual versions are merged here.
+
+### Added
+- Shared and private notes in a modal opened from a native Atum header button
+  (`button_icon` setting), AJAX saving with "Save" / "Save & Close".
+- Optional AES-256-CBC + HMAC-SHA256 encryption with separate subkeys and a
+  versioned payload format; user-group and component restrictions; separate
+  group setting for editing the shared note (`shared_edit_usergroups`).
+- Optimistic locking: concurrent edits show a conflict banner instead of
+  silently overwriting each other.
+- Accessibility: labelled fields, ARIA tabs with arrow keys, focus trap and
+  restore, inert page background, screen-reader status messages.
+- Warning when leaving the page with unsaved text; notes reload on every open.
+
+### Security
+- POST only, CSRF token only in the request body, `no-store` responses,
+  strict `type` / `task` validation, safe error messages with details logged.
+
+### Fixed
+- Loading, double-click saves and Ctrl+S can no longer overwrite typed or
+  unreadable text; a decryption failure is no longer shown as an empty note;
+  concurrent first saves are retried.

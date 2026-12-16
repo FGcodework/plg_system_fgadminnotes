@@ -1,0 +1,197 @@
+<?xml version="1.0" encoding="utf-8"?>
+<extension type="plugin" group="system" method="upgrade">
+    <name>PLG_SYSTEM_FGADMINNOTES</name>
+    <author>Fero</author>
+    <creationDate>2026-07-05</creationDate>
+    <copyright>(C) 2026 Fero</copyright>
+    <license>GNU General Public License version 3 or later; see LICENSE.txt</license>
+    <authorEmail>ferino@atlas.sk</authorEmail>
+    <version>1.7.2</version>
+    <description>PLG_SYSTEM_FGADMINNOTES_XML_DESCRIPTION</description>
+
+    <namespace path="src">FG\Plugin\System\Fgadminnotes</namespace>
+
+    <files>
+        <folder plugin="fgadminnotes">services</folder>
+        <folder>src</folder>
+        <folder>sql</folder>
+        <folder>language</folder>
+        <folder>cli</folder>
+        <filename>CHANGELOG.md</filename>
+    </files>
+
+    <media destination="plg_system_fgadminnotes" folder="media">
+        <folder>js</folder>
+        <folder>css</folder>
+    </media>
+
+    <languages folder="language">
+        <language tag="en-GB">en-GB/plg_system_fgadminnotes.ini</language>
+        <language tag="en-GB">en-GB/plg_system_fgadminnotes.sys.ini</language>
+        <language tag="sk-SK">sk-SK/plg_system_fgadminnotes.ini</language>
+        <language tag="sk-SK">sk-SK/plg_system_fgadminnotes.sys.ini</language>
+    </languages>
+
+    <install>
+        <sql>
+            <file driver="mysql" charset="utf8">sql/install.mysql.sql</file>
+        </sql>
+    </install>
+
+    <uninstall>
+        <sql>
+            <file driver="mysql" charset="utf8">sql/uninstall.mysql.sql</file>
+        </sql>
+    </uninstall>
+
+    <update>
+        <schemas>
+            <schemapath type="mysql">sql/updates/mysql</schemapath>
+        </schemas>
+    </update>
+
+
+    <updateservers>
+        <server type="extension" priority="1" name="FG Admin Notes">https://raw.githubusercontent.com/FGcodework/plg_system_fgadminnotes/master/updates.xml</server>
+    </updateservers>
+
+    <config>
+        <fields name="params">
+            <fieldset name="basic">
+                <field
+                    name="show_shared"
+                    type="radio"
+                    label="PLG_SYSTEM_FGADMINNOTES_SHOW_SHARED_LABEL"
+                    description="PLG_SYSTEM_FGADMINNOTES_SHOW_SHARED_DESC"
+                    layout="joomla.form.field.radio.switcher"
+                    default="1"
+                    filter="integer"
+                    >
+                    <option value="0">JNO</option>
+                    <option value="1">JYES</option>
+                </field>
+
+                <field
+                    name="show_private"
+                    type="radio"
+                    label="PLG_SYSTEM_FGADMINNOTES_SHOW_PRIVATE_LABEL"
+                    description="PLG_SYSTEM_FGADMINNOTES_SHOW_PRIVATE_DESC"
+                    layout="joomla.form.field.radio.switcher"
+                    default="1"
+                    filter="integer"
+                    >
+                    <option value="0">JNO</option>
+                    <option value="1">JYES</option>
+                </field>
+
+                <field
+                    name="encrypt"
+                    type="radio"
+                    label="PLG_SYSTEM_FGADMINNOTES_ENCRYPT_LABEL"
+                    description="PLG_SYSTEM_FGADMINNOTES_ENCRYPT_DESC"
+                    layout="joomla.form.field.radio.switcher"
+                    default="1"
+                    filter="integer"
+                    >
+                    <option value="0">JNO</option>
+                    <option value="1">JYES</option>
+                </field>
+
+                <field
+                    name="usergroups"
+                    type="usergrouplist"
+                    label="PLG_SYSTEM_FGADMINNOTES_USERGROUPS_LABEL"
+                    description="PLG_SYSTEM_FGADMINNOTES_USERGROUPS_DESC"
+                    multiple="true"
+                />
+
+                <field
+                    name="shared_edit_usergroups"
+                    type="usergrouplist"
+                    label="PLG_SYSTEM_FGADMINNOTES_SHARED_EDIT_USERGROUPS_LABEL"
+                    description="PLG_SYSTEM_FGADMINNOTES_SHARED_EDIT_USERGROUPS_DESC"
+                    multiple="true"
+                    showon="show_shared:1"
+                />
+
+                <field
+                    name="exclude_components"
+                    type="text"
+                    label="PLG_SYSTEM_FGADMINNOTES_EXCLUDE_COMPONENTS_LABEL"
+                    description="PLG_SYSTEM_FGADMINNOTES_EXCLUDE_COMPONENTS_DESC"
+                    default=""
+                    filter="string"
+                />
+            </fieldset>
+
+            <fieldset name="appearance" label="PLG_SYSTEM_FGADMINNOTES_FIELDSET_APPEARANCE">
+                <field
+                    name="markdown_preview"
+                    type="radio"
+                    label="PLG_SYSTEM_FGADMINNOTES_MARKDOWN_PREVIEW_LABEL"
+                    description="PLG_SYSTEM_FGADMINNOTES_MARKDOWN_PREVIEW_DESC"
+                    layout="joomla.form.field.radio.switcher"
+                    default="1"
+                    filter="integer"
+                    >
+                    <option value="0">JNO</option>
+                    <option value="1">JYES</option>
+                </field>
+
+                <field
+                    name="button_style"
+                    type="list"
+                    label="PLG_SYSTEM_FGADMINNOTES_BUTTON_STYLE_LABEL"
+                    description="PLG_SYSTEM_FGADMINNOTES_BUTTON_STYLE_DESC"
+                    default="full"
+                    >
+                    <option value="full">PLG_SYSTEM_FGADMINNOTES_BUTTON_STYLE_FULL</option>
+                    <option value="icon">PLG_SYSTEM_FGADMINNOTES_BUTTON_STYLE_ICON</option>
+                    <option value="text">PLG_SYSTEM_FGADMINNOTES_BUTTON_STYLE_TEXT</option>
+                </field>
+
+                <field
+                    name="button_icon"
+                    type="text"
+                    label="PLG_SYSTEM_FGADMINNOTES_BUTTON_ICON_LABEL"
+                    description="PLG_SYSTEM_FGADMINNOTES_BUTTON_ICON_DESC"
+                    default="icon-pencil-alt"
+                    filter="string"
+                    showon="button_style!:text"
+                />
+
+                <field
+                    name="button_label"
+                    type="text"
+                    label="PLG_SYSTEM_FGADMINNOTES_BUTTON_LABEL_LABEL"
+                    description="PLG_SYSTEM_FGADMINNOTES_BUTTON_LABEL_DESC"
+                    default=""
+                    filter="string"
+                />
+            </fieldset>
+
+            <fieldset name="rate_limit" label="PLG_SYSTEM_FGADMINNOTES_FIELDSET_RATE_LIMIT">
+                <field
+                    name="rate_limit_max_saves"
+                    type="number"
+                    label="PLG_SYSTEM_FGADMINNOTES_RATE_LIMIT_MAX_SAVES_LABEL"
+                    description="PLG_SYSTEM_FGADMINNOTES_RATE_LIMIT_MAX_SAVES_DESC"
+                    default="20"
+                    min="0"
+                    filter="integer"
+                />
+
+                <field
+                    name="rate_limit_window_seconds"
+                    type="number"
+                    label="PLG_SYSTEM_FGADMINNOTES_RATE_LIMIT_WINDOW_LABEL"
+                    description="PLG_SYSTEM_FGADMINNOTES_RATE_LIMIT_WINDOW_DESC"
+                    default="60"
+                    min="1"
+                    filter="integer"
+                    showon="rate_limit_max_saves!:0"
+                />
+            </fieldset>
+        </fields>
+    </config>
+</extension>

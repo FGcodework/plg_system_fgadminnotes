@@ -1,0 +1,3 @@
+-- No DDL change - markup-only fix (password-manager hints on the key
+-- rotation field). File present purely to keep #__schemas.version_id in
+-- lockstep with the manifest <version>.

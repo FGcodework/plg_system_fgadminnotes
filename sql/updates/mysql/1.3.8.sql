@@ -1,0 +1,4 @@
+-- No DDL change - this version only adds an application-level opportunistic
+-- cleanup query (DELETE ... LEFT JOIN ... WHERE ... IS NULL), no new column
+-- or index needed. File present purely to keep #__schemas.version_id in
+-- lockstep with the manifest <version>.

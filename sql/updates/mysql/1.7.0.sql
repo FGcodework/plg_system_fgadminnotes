@@ -1,0 +1,3 @@
+-- No DDL change - internal refactoring (encryption extracted into
+-- NoteCipher). File present purely to keep #__schemas.version_id in
+-- lockstep with the manifest <version>.

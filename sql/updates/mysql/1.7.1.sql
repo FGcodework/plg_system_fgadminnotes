@@ -1,0 +1,3 @@
+-- No DDL change - manifest-only release (showon, explicit filters, update
+-- server). File present purely to keep #__schemas.version_id in lockstep
+-- with the manifest <version>.

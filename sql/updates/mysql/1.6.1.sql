@@ -1,0 +1,4 @@
+-- No DDL change - bug-fix release (PDO MySQL retry detection, atomic key
+-- rotation, Markdown renderer, UI reload after rotation, CLI edge cases).
+-- File present purely to keep #__schemas.version_id in lockstep with the
+-- manifest <version>.

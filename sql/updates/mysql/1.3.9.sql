@@ -1,0 +1,4 @@
+-- No DDL change - language-string and manifest metadata fixes only
+-- (stale "Rýchle poznámky"/"Quick Notes" reference in BUTTON_LABEL_DESC,
+-- authorEmail placeholder). File present purely to keep
+-- #__schemas.version_id in lockstep with the manifest <version>.
