@@ -5,6 +5,14 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions before 1.3.0 were developed as "Quick Admin Notes"; dates are listed
 from 1.6.1 on.
 
+## [1.10.2] - 2026-12-16
+
+### Changed
+- Editor layout: Preview and "Download .md" (now with an icon) moved from the
+  footer to the right end of the row above the note, next to the formatting
+  toolbar. The footer keeps only the size counter, the status and the save
+  buttons, so Download no longer looks like a way of saving.
+
 ## [1.10.1] - 2026-12-16
 
 ### Fixed

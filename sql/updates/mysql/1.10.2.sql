@@ -1,0 +1,4 @@
+-- No DDL change - hardening release (payload length check, CLI terminal
+-- restore, Markdown URLs with parentheses, view-only guard). File present
+-- purely to keep #__schemas.version_id in lockstep with the manifest
+-- <version>.

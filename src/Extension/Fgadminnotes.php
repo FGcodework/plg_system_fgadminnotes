@@ -1465,9 +1465,8 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
     }
 
     /**
-     * Size counter + "download as .md" button for one panel footer. Purely
-     * client-side (the text is already in the browser); the JS fills the
-     * counter and enables/disables the button.
+     * Size counter for one panel footer. Purely client-side: the JS fills
+     * it from the textarea.
      *
      * @param   string  $type  'shared' or 'private'.
      *
@@ -1475,11 +1474,34 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
      *
      * @since   1.9.0
      */
-    private function getNoteToolsMarkup(string $type): string
+    private function getSizeCounterMarkup(string $type): string
     {
-        return '<span class="fgan-size" data-fgan-size="' . $type . '"></span>'
+        return '<span class="fgan-size" data-fgan-size="' . $type . '"></span>';
+    }
+
+    /**
+     * The row above a note: formatting toolbar on the left (editable notes
+     * only), Preview and "Download .md" on the right. Everything that works
+     * with the note's content lives here; the footer keeps only the size
+     * counter, the status and the save buttons.
+     *
+     * @param   string   $type      'shared' or 'private'.
+     * @param   boolean  $editable  Whether the formatting toolbar applies.
+     *
+     * @return  string
+     *
+     * @since   1.10.2
+     */
+    private function getEditorBarMarkup(string $type, bool $editable): string
+    {
+        return '<div class="fgan-editor-bar">'
+            . ($editable ? $this->getFormatToolbarMarkup($type) : '')
+            . '<div class="fgan-editor-actions">'
+            . $this->getPreviewToggleMarkup($type)
             . '<button type="button" class="btn btn-outline-secondary btn-sm fgan-export" data-fgan-export="' . $type . '" disabled>'
-            . Text::_('PLG_SYSTEM_FGADMINNOTES_EXPORT_BUTTON') . '</button>';
+            . '<span class="fa-solid fa-download" aria-hidden="true"></span> '
+            . Text::_('PLG_SYSTEM_FGADMINNOTES_EXPORT_BUTTON') . '</button>'
+            . '</div></div>';
     }
 
     /**
@@ -1683,8 +1705,7 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
 
             if ($canEditShared) {
                 $footer = '<div class="fgan-panel-footer">'
-                    . $this->getPreviewToggleMarkup('shared')
-                    . $this->getNoteToolsMarkup('shared')
+                    . $this->getSizeCounterMarkup('shared')
                     . '<span class="fgan-status" data-fgan-status="shared" role="status" aria-live="polite"></span>'
                     . '<button type="button" class="btn btn-secondary btn-sm" data-fgan-save="shared">'
                     . Text::_('JTOOLBAR_APPLY') . '</button>'
@@ -1702,8 +1723,7 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
                 // useful for a read-only viewer, letting them see the
                 // formatted note instead of raw Markdown syntax.
                 $footer = '<div class="fgan-panel-footer fgan-panel-footer-view-only">'
-                    . $this->getPreviewToggleMarkup('shared')
-                    . $this->getNoteToolsMarkup('shared')
+                    . $this->getSizeCounterMarkup('shared')
                     . '<span class="fgan-status" data-fgan-status="shared" role="status" aria-live="polite"></span>'
                     . '<p class="fgan-view-only-notice">' . Text::_('PLG_SYSTEM_FGADMINNOTES_SHARED_VIEW_ONLY') . '</p>'
                     . '</div>';
@@ -1715,7 +1735,7 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
                 . $this->getDecryptErrorMarkup('shared', $canEditShared)
                 . $this->getConflictMarkup('shared')
                 . '<label for="fgan-note-shared" class="visually-hidden">' . Text::_('PLG_SYSTEM_FGADMINNOTES_TAB_SHARED') . '</label>'
-                . ($canEditShared ? $this->getFormatToolbarMarkup('shared') : '')
+                . $this->getEditorBarMarkup('shared', $canEditShared)
                 . '<textarea id="fgan-note-shared" class="fgan-textarea" data-fgan-note="shared" rows="10" placeholder="'
                 . Text::_('PLG_SYSTEM_FGADMINNOTES_PLACEHOLDER_SHARED', true) . '"' . $textareaAttrs . '></textarea>'
                 . $this->getPreviewContainerMarkup('shared')
@@ -1737,14 +1757,13 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
                 . $this->getDecryptErrorMarkup('private')
                 . $this->getConflictMarkup('private')
                 . '<label for="fgan-note-private" class="visually-hidden">' . Text::_('PLG_SYSTEM_FGADMINNOTES_TAB_PRIVATE') . '</label>'
-                . $this->getFormatToolbarMarkup('private')
+                . $this->getEditorBarMarkup('private', true)
                 . '<textarea id="fgan-note-private" class="fgan-textarea" data-fgan-note="private" rows="10" placeholder="'
                 . Text::_('PLG_SYSTEM_FGADMINNOTES_PLACEHOLDER_PRIVATE', true) . '"></textarea>'
                 . $this->getPreviewContainerMarkup('private')
                 . '<p class="fgan-meta" data-fgan-meta="private" hidden></p>'
                 . '<div class="fgan-panel-footer">'
-                . $this->getPreviewToggleMarkup('private')
-                . $this->getNoteToolsMarkup('private')
+                . $this->getSizeCounterMarkup('private')
                 . '<span class="fgan-status" data-fgan-status="private" role="status" aria-live="polite"></span>'
                 . '<button type="button" class="btn btn-secondary btn-sm" data-fgan-save="private">'
                 . Text::_('JTOOLBAR_APPLY') . '</button>'
