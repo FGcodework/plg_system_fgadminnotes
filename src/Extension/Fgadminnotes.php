@@ -158,17 +158,23 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
 
         $wa = $doc->getWebAssetManager();
 
+        // Explicit version = newest mtime of our media files, so the URL
+        // changes whenever a file does. Joomla's default ('auto') only changes
+        // when Joomla itself flushes its media version, which does not happen
+        // if the files were replaced any other way than a normal install.
+        $assetVersion = $this->getAssetVersion();
+
         $wa->registerAndUseStyle(
             'plg.system.fgadminnotes',
             'plg_system_fgadminnotes/fgadminnotes.css',
-            [],
+            ['version' => $assetVersion],
             []
         );
 
         $wa->registerAndUseScript(
             'plg.system.fgadminnotes',
             'plg_system_fgadminnotes/fgadminnotes.js',
-            [],
+            ['version' => $assetVersion],
             ['defer' => true],
             ['core']
         );
@@ -209,6 +215,25 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
                 ],
             ]
         );
+    }
+
+    /**
+     * Cache-busting version for the plugin's CSS/JS: the newest modification
+     * time of the two files, or Joomla's own 'auto' if they cannot be read.
+     *
+     * @return  string
+     *
+     * @since   1.10.3
+     */
+    private function getAssetVersion(): string
+    {
+        $newest = 0;
+
+        foreach (['css/fgadminnotes.css', 'js/fgadminnotes.js'] as $file) {
+            $newest = \max($newest, (int) @\filemtime(JPATH_ROOT . '/media/plg_system_fgadminnotes/' . $file));
+        }
+
+        return $newest > 0 ? (string) $newest : 'auto';
     }
 
     /**
