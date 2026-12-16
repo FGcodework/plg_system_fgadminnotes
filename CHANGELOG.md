@@ -5,6 +5,20 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions before 1.3.0 were developed as "Quick Admin Notes"; dates are listed
 from 1.6.1 on.
 
+## [1.7.3] - 2026-12-16
+
+### Added
+- The encryption secret can be decoupled from Joomla's `secret`: the
+  `FGADMINNOTES_SECRET` constant or the `FGADMINNOTES_KEY` environment
+  variable is used when set, with a fallback to the site secret. Changing the
+  Joomla secret no longer makes notes unreadable.
+- The CLI rotation script prints which key source it re-encrypts under.
+
+### Security
+- Key rotation from the back-end is rate-limited (5 attempts per user per
+  5 minutes, always on), so a hijacked Super User session cannot brute-force
+  the old secret.
+
 ## [1.7.2] - 2026-12-16
 
 ### Added

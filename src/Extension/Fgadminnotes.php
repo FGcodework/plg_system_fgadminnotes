@@ -63,6 +63,20 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
     private const SAFE_ERROR_CODES = [400, 403, 405, 429];
 
     /**
+     * Key-rotation attempts allowed per user per window (web UI only).
+     *
+     * @since  1.7.3
+     */
+    private const ROTATE_MAX_ATTEMPTS = 5;
+
+    /**
+     * Window for ROTATE_MAX_ATTEMPTS, in seconds.
+     *
+     * @since  1.7.3
+     */
+    private const ROTATE_WINDOW_SECONDS = 300;
+
+    /**
      * Returns an array of events this subscriber will listen to.
      *
      * @return  array
@@ -392,6 +406,12 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
                     throw new \RuntimeException(Text::_('JERROR_ALERTNOAUTHOR'), 403);
                 }
 
+                // Fixed, always-on limit (independent of the save limiter's
+                // settings): every attempt costs a full table scan and a
+                // wrong old_secret is a guessable input, so a hijacked
+                // Super User session must not be able to try them in bulk.
+                $this->checkRateLimit((int) $app->getIdentity()->id, 'rotate', self::ROTATE_MAX_ATTEMPTS, self::ROTATE_WINDOW_SECONDS);
+
                 $oldSecret = (string) $input->post->get('old_secret', '', 'raw');
 
                 if ($oldSecret === '') {
@@ -621,15 +641,15 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
      *
      * @since   1.5.0
      */
-    private function checkRateLimit(int $userId): void
+    private function checkRateLimit(int $userId, string $bucket = 'save', ?int $maxOverride = null, ?int $windowOverride = null): void
     {
-        $maxSaves = (int) $this->params->get('rate_limit_max_saves', 20);
+        $maxSaves = $maxOverride ?? (int) $this->params->get('rate_limit_max_saves', 20);
 
         if ($maxSaves <= 0) {
             return;
         }
 
-        $windowSeconds = max(1, (int) $this->params->get('rate_limit_window_seconds', 60));
+        $windowSeconds = max(1, $windowOverride ?? (int) $this->params->get('rate_limit_window_seconds', 60));
         $count         = null;
         $retryAfter    = $windowSeconds;
 
@@ -649,7 +669,7 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
                 'lifetime'     => max(1, (int) ceil($windowSeconds / 60)) + 1,
             ]);
 
-            $key = 'save-' . $userId;
+            $key = $bucket . '-' . $userId;
             $now = time();
 
             $raw   = $cache->get($key);
@@ -675,7 +695,12 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
 
         if ($count > $maxSaves) {
             throw new \RuntimeException(
-                Text::sprintf('PLG_SYSTEM_FGADMINNOTES_ERROR_RATE_LIMITED', $retryAfter),
+                Text::sprintf(
+                    $bucket === 'rotate'
+                        ? 'PLG_SYSTEM_FGADMINNOTES_ERROR_ROTATE_RATE_LIMITED'
+                        : 'PLG_SYSTEM_FGADMINNOTES_ERROR_RATE_LIMITED',
+                    $retryAfter
+                ),
                 429
             );
         }
@@ -1106,7 +1131,53 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
      */
     private function cipher(?string $secretOverride = null): NoteCipher
     {
-        return new NoteCipher($secretOverride ?? (string) $this->getApplication()->get('secret'));
+        return new NoteCipher($secretOverride ?? $this->currentSecret());
+    }
+
+    /**
+     * The secret notes are encrypted under right now.
+     *
+     * Lookup order: the FGADMINNOTES_SECRET constant (e.g. in defines.php),
+     * then the FGADMINNOTES_KEY environment variable, then the site's
+     * `secret` from configuration.php. The first two let an admin change the
+     * Joomla secret (security incident, forced logout of all sessions)
+     * without making every note unreadable.
+     *
+     * @return  string
+     *
+     * @since   1.7.3
+     */
+    private function currentSecret(): string
+    {
+        return match ($this->keySource()) {
+            'constant'    => (string) \constant('FGADMINNOTES_SECRET'),
+            'environment' => (string) \getenv('FGADMINNOTES_KEY'),
+            default       => (string) $this->getApplication()->get('secret'),
+        };
+    }
+
+    /**
+     * Where the current encryption secret comes from: 'constant',
+     * 'environment' or 'configuration' (the Joomla site secret). Never
+     * returns the secret itself.
+     *
+     * @return  string
+     *
+     * @since   1.7.3
+     */
+    public function keySource(): string
+    {
+        if (\defined('FGADMINNOTES_SECRET') && \is_string(\constant('FGADMINNOTES_SECRET')) && \constant('FGADMINNOTES_SECRET') !== '') {
+            return 'constant';
+        }
+
+        $env = \getenv('FGADMINNOTES_KEY');
+
+        if (\is_string($env) && $env !== '') {
+            return 'environment';
+        }
+
+        return 'configuration';
     }
 
     /**

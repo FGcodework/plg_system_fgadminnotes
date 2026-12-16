@@ -182,6 +182,13 @@ if ($oldSecret === '') {
 
 echo 'Re-encrypting notes...' . PHP_EOL;
 
+echo 'Re-encrypting under the key from: ' . [
+    'constant'      => 'the FGADMINNOTES_SECRET constant',
+    'environment'   => 'the FGADMINNOTES_KEY environment variable',
+    'configuration' => "the site secret in configuration.php",
+][$plugin->keySource()] . PHP_EOL
+    . '(This must be the same key source the web back-end uses - see the README.)' . PHP_EOL;
+
 $result = $plugin->rotateEncryptionKey($oldSecret);
 
 // The secret has done its job - let it go out of scope; nothing in this

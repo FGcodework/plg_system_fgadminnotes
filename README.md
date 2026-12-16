@@ -101,7 +101,7 @@ content can never become executable HTML.
   `qan:v1:` and the unprefixed pre-1.2.8 formats are still readable and are
   rewritten in the current format on the next save.
 - **Changing the `secret`** in `configuration.php` makes encrypted notes
-  unreadable. The plugin shows an explicit error and keeps the field locked
+  unreadable (unless you use a dedicated key, see "Dedicated encryption key"). The plugin shows an explicit error and keeps the field locked
   rather than displaying garbage or silently overwriting the data. Use the key
   rotation helper (below) to migrate.
 - **Endpoint hardening**: POST only, CSRF token only in the request body,
@@ -109,8 +109,9 @@ content can never become executable HTML.
   checks on the server (the UI is never the security boundary), unexpected
   errors are logged (category `plg_system_fgadminnotes`) and replaced by a
   generic message for the browser.
-- **Rate limiting**: saves are throttled per user with Joomla's cache. It
-  fails open - a cache problem never blocks a legitimate save.
+- **Rate limiting**: saves are throttled per user with Joomla's cache (it
+  fails open - a cache problem never blocks a legitimate save). Back-end key
+  rotation has its own fixed limit of 5 attempts per user per 5 minutes.
 - **Content-Security-Policy friendly**: no inline script, inline event
   handler, `eval()` or dynamically created `<script>`; JS and CSS are loaded
   only through the Joomla web asset manager. A `script-src 'self'` policy is
@@ -120,7 +121,26 @@ content can never become executable HTML.
   automatically (on user deletion, plus an occasional sweep for rows removed
   outside Joomla).
 
-## Key rotation (after changing the site secret)
+## Dedicated encryption key (optional)
+
+By default notes are encrypted under the Joomla `secret`. To keep the two
+independent (so rotating the Joomla secret after an incident does not lock
+your notes), define a dedicated key. Lookup order:
+
+1. the `FGADMINNOTES_SECRET` constant, e.g. `define('FGADMINNOTES_SECRET', '...');`
+2. the `FGADMINNOTES_KEY` environment variable
+3. the Joomla `secret` (default)
+
+**The web back-end and the CLI must see the same key.** The back-end loads
+`administrator/defines.php`, the CLI script loads `defines.php` from the
+Joomla root, and an environment variable set for PHP-FPM / Apache is not
+automatically present in your shell. If they differ, a CLI rotation would
+re-encrypt under the wrong key. The CLI prints the key source it uses.
+
+Switching to or from a dedicated key is a key change like any other: run the
+rotation below with the previously used secret as the "old" one.
+
+## Key rotation (after changing the site secret or the dedicated key)
 
 If you change `secret` in `configuration.php`, re-encrypt the notes with the
 **old** secret as input. Rows that cannot be decrypted with it are left
