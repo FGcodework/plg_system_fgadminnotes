@@ -5,6 +5,13 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions before 1.3.0 were developed as "Quick Admin Notes"; dates are listed
 from 1.6.1 on.
 
+## [1.14.2] - 2026-12-16
+
+### Changed
+- Version history list is more compact: Restore/Delete sit beside each
+  version instead of under it, the preview is limited to two lines and the
+  spacing is tighter.
+
 ## [1.14.1] - 2026-12-16
 
 ### Changed

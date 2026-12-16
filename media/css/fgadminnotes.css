@@ -504,7 +504,12 @@ body.fgan-open {
 }
 
 .fgan-history-item {
-    padding: .5rem 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "head actions" "preview actions";
+    column-gap: .75rem;
+    align-items: center;
+    padding: .4rem 0;
     border-bottom: 1px solid rgba(0, 0, 0, .08);
 }
 
@@ -513,8 +518,8 @@ body.fgan-open {
 }
 
 .fgan-history-head {
+    grid-area: head;
     display: flex;
-    justify-content: space-between;
     gap: .75rem;
     font-size: .8rem;
 }
@@ -525,25 +530,35 @@ body.fgan-open {
 }
 
 .fgan-history-preview {
-    margin: .25rem 0;
-    font-size: .8rem;
-    opacity: .85;
+    grid-area: preview;
+    margin: .1rem 0 0;
+    font-size: .78rem;
+    line-height: 1.3;
+    opacity: .8;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     display: -webkit-box;
-    -webkit-line-clamp: 3;
-    line-clamp: 3;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
 }
 
 .fgan-history-actions {
+    grid-area: actions;
     display: flex;
-    gap: .4rem;
+    gap: .3rem;
+}
+
+.fgan-history-actions .btn {
+    padding: .15rem .5rem;
+    font-size: .75rem;
 }
 
 .fgan-history-clear {
-    margin: .5rem 0;
+    margin: .4rem 0;
+    padding: .15rem .5rem;
+    font-size: .75rem;
 }
 
 /* 1.14.0: a visible note contains text - a small green badge on the icon
