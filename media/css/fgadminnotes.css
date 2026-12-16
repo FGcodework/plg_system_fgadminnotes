@@ -385,3 +385,26 @@ body.fgan-open {
     font-size: .85rem;
 }
 
+
+/* 1.9.0: change dot, size counter, export button */
+.fgan-trigger.fgan-in-header { position: relative; }
+.fgan-dot {
+    position: absolute;
+    top: .2rem;
+    right: .2rem;
+    width: .6rem;
+    height: .6rem;
+    border-radius: 50%;
+    background: #ff6b4a;
+    box-shadow: 0 0 0 2px rgba(255, 255, 255, .85);
+    pointer-events: none;
+}
+.fgan-dot[hidden] { display: none; }
+.fgan-size {
+    margin-right: auto;
+    font-size: .8rem;
+    opacity: .7;
+    font-variant-numeric: tabular-nums;
+}
+.fgan-size.fgan-size-warn { opacity: 1; color: #b45309; }
+.fgan-size.fgan-size-over { opacity: 1; color: #b91c1c; font-weight: 600; }

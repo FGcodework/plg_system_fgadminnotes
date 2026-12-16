@@ -5,6 +5,20 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions before 1.3.0 were developed as "Quick Admin Notes"; dates are listed
 from 1.6.1 on.
 
+## [1.9.0] - 2026-12-16
+
+### Added
+- Dot on the button when another user saved the shared note since you last
+  opened it (parameter, on by default). Uses the note's revision and last
+  editor only; nothing is decrypted and a failing lookup never breaks a page.
+- "Download .md" button per note (client-side Blob, no server call) and a size
+  counter in UTF-8 bytes against the 1 MB limit; the limit is now a single
+  constant shared by server and client.
+- Tab / Shift+Tab indent Markdown list items and multi-line selections only,
+  so Tab still moves focus everywhere else.
+- Optional keyboard shortcut (parameter, off by default), matched on the
+  physical key so it also works with Option on a Mac.
+
 ## [1.8.0] - 2026-12-16
 
 ### Changed

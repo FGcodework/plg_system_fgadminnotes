@@ -255,6 +255,7 @@
 
             decryptBlocked[type] = true;
             setSaveButtonsDisabled(type, true);
+            refreshTools(type);
         };
 
         const hideDecryptError = (type) => {
@@ -271,6 +272,7 @@
 
             decryptBlocked[type] = false;
             setSaveButtonsDisabled(type, false);
+            refreshTools(type);
         };
 
         const setStatus = (type, text, cssClass) => {
@@ -336,6 +338,109 @@
                 el.hidden = true;
             }
         };
+
+        // --- 1.9.0: size counter, .md export, "shared note changed" dot ---
+
+        const maxBytes = Number(options.maxBytes) || 1048576;
+        const utf8 = (typeof TextEncoder !== 'undefined') ? new TextEncoder() : null;
+
+        const byteLength = (str) => (utf8 ? utf8.encode(str).length : unescape(encodeURIComponent(str)).length);
+
+        const formatBytes = (n) => {
+            if (n < 1024) {
+                return `${n} B`;
+            }
+
+            if (n < 1048576) {
+                return `${(n / 1024).toFixed(1)} KB`;
+            }
+
+            return `${(n / 1048576).toFixed(2)} MB`;
+        };
+
+        const refreshTools = (type) => {
+            const textarea = modal.querySelector(`[data-fgan-note="${type}"]`);
+            const counter = modal.querySelector(`[data-fgan-size="${type}"]`);
+            const exportBtn = modal.querySelector(`[data-fgan-export="${type}"]`);
+
+            if (!textarea) {
+                return;
+            }
+
+            const used = byteLength(textarea.value);
+
+            if (counter) {
+                counter.textContent = (options.text.sizeTemplate || '{used} / {max}')
+                    .replace('{used}', formatBytes(used))
+                    .replace('{max}', formatBytes(maxBytes));
+                counter.classList.toggle('fgan-size-warn', used >= maxBytes * 0.9 && used <= maxBytes);
+                counter.classList.toggle('fgan-size-over', used > maxBytes);
+            }
+
+            if (exportBtn) {
+                // Nothing to download for an empty field, and a field blocked
+                // by a decrypt error is deliberately blank.
+                exportBtn.disabled = used === 0 || decryptBlocked[type];
+            }
+        };
+
+        const exportNote = (type) => {
+            const textarea = modal.querySelector(`[data-fgan-note="${type}"]`);
+
+            if (!textarea || textarea.value === '' || decryptBlocked[type]) {
+                return;
+            }
+
+            const stamp = new Date().toISOString().slice(0, 10);
+            const url = URL.createObjectURL(new Blob([textarea.value], { type: 'text/markdown;charset=utf-8' }));
+            const link = document.createElement('a');
+
+            link.href = url;
+            link.download = `fg-admin-notes-${type}-${stamp}.md`;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+        };
+
+        const seenKey = `fgan-seen-shared-${options.userId}`;
+        const dot = trigger.querySelector('.fgan-dot');
+        const dotText = trigger.querySelector('.fgan-dot-text');
+
+        const readSeen = () => {
+            try {
+                return window.localStorage.getItem(seenKey);
+            } catch (e) {
+                return null;
+            }
+        };
+
+        const setDot = (visible) => {
+            if (dot) {
+                dot.hidden = !visible;
+            }
+
+            if (dotText) {
+                dotText.hidden = !visible;
+            }
+        };
+
+        // Opening the modal (or saving the note yourself) counts as "seen".
+        const markSharedSeen = (rev) => {
+            try {
+                window.localStorage.setItem(seenKey, String(rev));
+            } catch (e) {
+                // storage unavailable: the dot just stays until the next change
+            }
+
+            setDot(false);
+        };
+
+        const state = options.sharedState;
+
+        if (state && state.revision > 0 && state.modifiedBy !== options.userId && readSeen() !== String(state.revision)) {
+            setDot(true);
+        }
 
         const loadNotes = () => {
             const textareas = modal.querySelectorAll('.fgan-textarea[data-fgan-note]');
@@ -416,6 +521,12 @@
                         setMeta(type, entry.modified, entry.modifiedBy);
                         setStatus(type, '');
                     });
+
+                    ['shared', 'private'].forEach(refreshTools);
+
+                    if (result && result.shared) {
+                        markSharedSeen(result.shared.revision || 0);
+                    }
                 })
                 .catch((err) => {
                     const msg = errorMessage(err, options.text.loadError);
@@ -550,6 +661,12 @@
                     hideConflict(type);
                     dirty[type] = false;
                     revision[type] = (result && result.revision) || revision[type];
+                    refreshTools(type);
+
+                    if (type === 'shared') {
+                        markSharedSeen(revision[type]);
+                    }
+
                     setMeta(type, result && result.modified, result && result.modifiedBy);
                     setStatus(type, options.text.saved, 'fgan-success');
 
@@ -881,6 +998,7 @@
                     if (textarea) {
                         exitPreview(type);
                         textarea.value = preview ? preview.value : '';
+                        refreshTools(type);
                     }
 
                     revision[type] = serverRevision;
@@ -900,8 +1018,128 @@
             const area = e.target.closest('[data-fgan-note]');
             if (area) {
                 dirty[area.dataset.fganNote] = true;
+                refreshTools(area.dataset.fganNote);
             }
         });
+
+        modal.addEventListener('click', (e) => {
+            const exportBtn = e.target.closest('[data-fgan-export]');
+
+            if (exportBtn && !exportBtn.disabled) {
+                exportNote(exportBtn.dataset.fganExport);
+            }
+        });
+
+        // Tab / Shift+Tab indent Markdown list items (and any multi-line
+        // selection). Deliberately NOT everywhere: on any other line Tab keeps
+        // moving focus, so the textarea is never a keyboard trap.
+        const LIST_LINE = /^[ \t]*(?:[-*+]|\d+[.)])[ \t]+/;
+
+        modal.addEventListener('keydown', (e) => {
+            const area = e.target;
+
+            if (e.key !== 'Tab' || e.ctrlKey || e.altKey || e.metaKey
+                || !area || !area.matches || !area.matches('.fgan-textarea[data-fgan-note]') || area.readOnly) {
+                return;
+            }
+
+            const value = area.value;
+            const selStart = area.selectionStart;
+            const selEnd = area.selectionEnd;
+            const lineStart = value.lastIndexOf('\n', selStart - 1) + 1;
+            const lastChar = (selEnd > selStart && value[selEnd - 1] === '\n') ? selEnd - 1 : selEnd;
+            let lineEnd = value.indexOf('\n', lastChar);
+
+            if (lineEnd === -1) {
+                lineEnd = value.length;
+            }
+
+            const lines = value.slice(lineStart, lineEnd).split('\n');
+
+            if (lines.length === 1 && !LIST_LINE.test(lines[0])) {
+                return; // ordinary Tab: move focus
+            }
+
+            e.preventDefault();
+            e.stopPropagation();
+
+            let firstDelta = 0;
+            let totalDelta = 0;
+            const changed = lines.map((line, i) => {
+                let next = line;
+
+                if (e.shiftKey) {
+                    next = line.replace(/^(?:\t| {1,2})/, '');
+                } else if (line.trim() !== '') {
+                    next = `  ${line}`;
+                }
+
+                if (i === 0) {
+                    firstDelta = next.length - line.length;
+                }
+
+                totalDelta += next.length - line.length;
+
+                return next;
+            }).join('\n');
+
+            const expected = value.slice(0, lineStart) + changed + value.slice(lineEnd);
+
+            // execCommand keeps the browser's native undo stack; fall back to
+            // a plain assignment where it is unavailable or declined.
+            area.setSelectionRange(lineStart, lineEnd);
+
+            let done = false;
+
+            try {
+                done = document.execCommand('insertText', false, changed);
+            } catch (err) {
+                done = false;
+            }
+
+            if (!done || area.value !== expected) {
+                area.value = expected;
+                area.dispatchEvent(new Event('input', { bubbles: true }));
+            }
+
+            const newStart = Math.max(lineStart, selStart + firstDelta);
+            area.setSelectionRange(newStart, Math.max(newStart, selEnd + totalDelta));
+        });
+
+        // Optional global shortcut (plugin parameter). Matched on the
+        // physical key (e.code), so Option+letter on a Mac - which types a
+        // different character - still works.
+        const shortcutParts = (options.shortcut || '').split('+');
+        const shortcutKey = shortcutParts.length > 1 ? shortcutParts[shortcutParts.length - 1].toUpperCase() : '';
+
+        if (shortcutKey) {
+            const mods = shortcutParts.slice(0, -1).map((m) => m.toLowerCase());
+            const want = {
+                ctrl: mods.includes('ctrl'),
+                alt: mods.includes('alt'),
+                shift: mods.includes('shift'),
+                meta: mods.includes('meta')
+            };
+            const wantCode = /^[0-9]$/.test(shortcutKey) ? `Digit${shortcutKey}` : `Key${shortcutKey}`;
+
+            document.addEventListener('keydown', (e) => {
+                if (e.repeat || e.code !== wantCode
+                    || e.ctrlKey !== want.ctrl || e.altKey !== want.alt
+                    || e.shiftKey !== want.shift || e.metaKey !== want.meta) {
+                    return;
+                }
+
+                e.preventDefault();
+
+                if (modal.hidden) {
+                    openModal();
+                } else {
+                    closeModal();
+                }
+            });
+        }
+
+        ['shared', 'private'].forEach(refreshTools);
 
         // Ctrl+S / Cmd+S saves the active tab while the modal is open
         document.addEventListener('keydown', (e) => {

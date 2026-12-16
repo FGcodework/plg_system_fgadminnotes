@@ -74,6 +74,14 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
     private const ROTATE_MAX_ATTEMPTS = 5;
 
     /**
+     * Largest note accepted by saveNote(), in BYTES (the client counter uses
+     * the same value, see the `maxBytes` script option).
+     *
+     * @since  1.9.0
+     */
+    private const MAX_NOTE_BYTES = 1048576;
+
+    /**
      * Window for ROTATE_MAX_ATTEMPTS, in seconds.
      *
      * @since  1.7.3
@@ -172,7 +180,12 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
                 'token'       => Session::getFormToken(),
                 'showShared'  => (bool) $this->params->get('show_shared', 1),
                 'showPrivate' => (bool) $this->params->get('show_private', 1),
+                'userId'      => (int) $this->getApplication()->getIdentity()->id,
+                'maxBytes'    => self::MAX_NOTE_BYTES,
+                'sharedState' => $this->getSharedChangeState(),
+                'shortcut'    => $this->getShortcut(),
                 'text'        => [
+                    'sizeTemplate'  => Text::_('PLG_SYSTEM_FGADMINNOTES_JS_SIZE_TEMPLATE'),
                     'saved'         => Text::_('PLG_SYSTEM_FGADMINNOTES_JS_SAVED'),
                     'saveError'     => Text::_('PLG_SYSTEM_FGADMINNOTES_JS_SAVE_ERROR'),
                     'loadError'     => Text::_('PLG_SYSTEM_FGADMINNOTES_JS_LOAD_ERROR'),
@@ -190,6 +203,62 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
                 ],
             ]
         );
+    }
+
+    /**
+     * Metadata of the shared note for the "changed by someone else" dot -
+     * revision and last editor only, never the content (nothing is
+     * decrypted). One indexed lookup per back-end page; returns null when the
+     * indicator is off, the shared note is hidden, or anything goes wrong
+     * (a note indicator must never break a page).
+     *
+     * @return  array{revision: int, modifiedBy: int}|null
+     *
+     * @since   1.9.0
+     */
+    private function getSharedChangeState(): ?array
+    {
+        if (!(int) $this->params->get('show_shared', 1) || !(int) $this->params->get('show_change_indicator', 1)) {
+            return null;
+        }
+
+        try {
+            $db    = $this->getDatabase();
+            $owner = self::SHARED_USER_ID;
+            $query = $db->getQuery(true)
+                ->select($db->quoteName(['revision', 'modified_by']))
+                ->from($db->quoteName('#__fgadminnotes'))
+                ->where($db->quoteName('user_id') . ' = :ownerId')
+                ->bind(':ownerId', $owner, ParameterType::INTEGER);
+
+            $row = $db->setQuery($query)->loadObject();
+        } catch (\Throwable $e) {
+            $this->logUnexpectedError($e);
+
+            return null;
+        }
+
+        if ($row === null) {
+            return null;
+        }
+
+        return ['revision' => (int) $row->revision, 'modifiedBy' => (int) $row->modified_by];
+    }
+
+    /**
+     * The optional keyboard shortcut for opening the modal, e.g. "Alt+Shift+N".
+     * Empty (disabled) unless it is a valid combination with at least one
+     * modifier and exactly one letter or digit.
+     *
+     * @return  string
+     *
+     * @since   1.9.0
+     */
+    private function getShortcut(): string
+    {
+        $value = \trim((string) $this->params->get('shortcut_key', ''));
+
+        return \preg_match('/^(?:(?:Ctrl|Alt|Shift|Meta)\+){1,3}[A-Za-z0-9]$/', $value) === 1 ? $value : '';
     }
 
     /**
@@ -761,7 +830,7 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
         }
 
         // Basic sanity limit (1 MB of text is more than enough)
-        if (\strlen($note) > 1048576) {
+        if (\strlen($note) > self::MAX_NOTE_BYTES) {
             throw new \RuntimeException(Text::_('PLG_SYSTEM_FGADMINNOTES_ERROR_NOTE_TOO_LONG'), 400);
         }
 
@@ -1346,6 +1415,24 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
     }
 
     /**
+     * Size counter + "download as .md" button for one panel footer. Purely
+     * client-side (the text is already in the browser); the JS fills the
+     * counter and enables/disables the button.
+     *
+     * @param   string  $type  'shared' or 'private'.
+     *
+     * @return  string
+     *
+     * @since   1.9.0
+     */
+    private function getNoteToolsMarkup(string $type): string
+    {
+        return '<span class="fgan-size" data-fgan-size="' . $type . '"></span>'
+            . '<button type="button" class="btn btn-outline-secondary btn-sm fgan-export" data-fgan-export="' . $type . '" disabled>'
+            . Text::_('PLG_SYSTEM_FGADMINNOTES_EXPORT_BUTTON') . '</button>';
+    }
+
+    /**
      * The "Preview" toggle button for a note panel's footer - only rendered
      * at all when the markdown_preview setting is enabled (its absence from
      * the markup is the signal, same pattern as canEditShared()'s Save
@@ -1547,6 +1634,7 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
             if ($canEditShared) {
                 $footer = '<div class="fgan-panel-footer">'
                     . $this->getPreviewToggleMarkup('shared')
+                    . $this->getNoteToolsMarkup('shared')
                     . '<span class="fgan-status" data-fgan-status="shared" role="status" aria-live="polite"></span>'
                     . '<button type="button" class="btn btn-secondary btn-sm" data-fgan-save="shared">'
                     . Text::_('JTOOLBAR_APPLY') . '</button>'
@@ -1565,6 +1653,7 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
                 // formatted note instead of raw Markdown syntax.
                 $footer = '<div class="fgan-panel-footer fgan-panel-footer-view-only">'
                     . $this->getPreviewToggleMarkup('shared')
+                    . $this->getNoteToolsMarkup('shared')
                     . '<span class="fgan-status" data-fgan-status="shared" role="status" aria-live="polite"></span>'
                     . '<p class="fgan-view-only-notice">' . Text::_('PLG_SYSTEM_FGADMINNOTES_SHARED_VIEW_ONLY') . '</p>'
                     . '</div>';
@@ -1603,6 +1692,7 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
                 . '<p class="fgan-meta" data-fgan-meta="private" hidden></p>'
                 . '<div class="fgan-panel-footer">'
                 . $this->getPreviewToggleMarkup('private')
+                . $this->getNoteToolsMarkup('private')
                 . '<span class="fgan-status" data-fgan-status="private" role="status" aria-live="polite"></span>'
                 . '<button type="button" class="btn btn-secondary btn-sm" data-fgan-save="private">'
                 . Text::_('JTOOLBAR_APPLY') . '</button>'
@@ -1617,7 +1707,9 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
 
         return '
 <button type="button" id="fgan-trigger" class="fgan-trigger fgan-style-' . htmlspecialchars($style, ENT_QUOTES, 'UTF-8') . '"
-        aria-haspopup="dialog" aria-controls="fgan-modal" aria-expanded="false" title="' . $labelHtml . '">' . $buttonInner . '</button>
+        aria-haspopup="dialog" aria-controls="fgan-modal" aria-expanded="false" title="' . $labelHtml . '">' . $buttonInner
+            . '<span class="fgan-dot" aria-hidden="true" hidden></span>'
+            . '<span class="fgan-dot-text visually-hidden" hidden>' . Text::_('PLG_SYSTEM_FGADMINNOTES_DOT_TEXT') . '</span></button>
 <div id="fgan-overlay" class="fgan-overlay" hidden></div>
 <div id="fgan-modal" class="fgan-modal" role="dialog" aria-modal="true" aria-labelledby="fgan-modal-title" hidden>
     <div class="fgan-modal-header">

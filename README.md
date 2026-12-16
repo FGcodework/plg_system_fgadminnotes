@@ -41,6 +41,14 @@ Changes between versions are listed in [CHANGELOG.md](CHANGELOG.md).
 - "Last edited by {name}, {date}" under every note.
 - Optional **Markdown preview** (bold, italic, code, links, lists, headings,
   quotes) - the stored note is always your plain source text.
+- **"Shared note changed" dot** on the button when someone else saved the
+  shared note since you last opened it (optional; one small lookup per page,
+  the note is neither read nor decrypted for it).
+- **Download as `.md`** (done in the browser, no server call) and a **size
+  counter** against the 1 MB limit, in UTF-8 bytes.
+- **Tab / Shift+Tab** indent Markdown list items and multi-line selections;
+  on any other line Tab keeps moving focus (no keyboard trap).
+- Optional **keyboard shortcut** to open/close the notes (off by default).
 - Separate permission for **editing** the shared note (read-only for everyone
   else).
 - Accessible: labelled fields, ARIA tabs with arrow-key navigation, focus
@@ -81,6 +89,8 @@ Updates are delivered through Joomla's update system (the manifest registers
 | Groups allowed to edit the shared note | inherit | Empty = same as "User groups"; otherwise a stricter subset. Enforced on the server. |
 | Excluded components | - | Comma-separated `option` values where the button is not shown. |
 | Markdown preview | on | Show the Preview/Edit toggle. |
+| Show a dot when the shared note changed | on | Dot on the button when another user saved the shared note since you last opened it (tracked per browser). |
+| Keyboard shortcut | empty (off) | e.g. `Alt+Shift+N`: at least one of Ctrl/Alt/Shift/Meta plus one letter or digit. Matched on the physical key, so Option works on a Mac. |
 | Button style, icon class, label | full, `icon-pencil-alt`, "Admin Notes" | Appearance of the header button. |
 | Max. saves per window / Window (seconds) | 20 / 60 | Per-user save rate limit; max 0 disables it. |
 
