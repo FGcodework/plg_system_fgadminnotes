@@ -39,8 +39,8 @@ Changes between versions are listed in [CHANGELOG.md](CHANGELOG.md).
   the modal asks before closing with unsaved changes, and the browser warns
   when you leave the page.
 - "Last edited by {name}, {date}" under every note.
-- Optional **Markdown preview** (bold, italic, code, links, lists, task
-  lists, headings, quotes) - the stored note is always your plain source text - with a
+- Optional **Markdown preview** (bold, italic, strikethrough, code, links,
+  lists, task lists, headings, quotes, rules) - the stored note is always your plain source text - with a
   **formatting toolbar** for exactly that syntax (see below).
 - **"Shared note changed" dot** on the button when someone else saved the
   shared note since you last opened it (optional; one small lookup per page,
@@ -98,9 +98,10 @@ Updates are delivered through Joomla's update system (the manifest registers
 ## Markdown preview and toolbar
 
 Supported syntax: `**bold**` / `__bold__`, `*italic*` / `_italic_`,
-`` `code` ``, `[text](url)` (http, https and mailto only), `- ` / `* ` bullet
+`~~strikethrough~~`, `` `code` ``, `[text](url)` (http, https and mailto only), `- ` / `* ` bullet
 lists, `- [ ]` / `- [x]` task lists, `1. ` numbered lists, `#` / `##` / `###`
-headings (rendered as h4-h6), `> ` quotes, and paragraphs. Blocks are
+headings (rendered as h4-h6), `> ` quotes, `---` horizontal rules (also `***` / `___` on a line of their
+own), and paragraphs. Blocks are
 recognised line by line, so a quote, list or heading directly under a line of
 text works without a blank line around it. The source is
 HTML-escaped first and only a small fixed set of tags is produced, so note

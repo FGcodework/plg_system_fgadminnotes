@@ -10,7 +10,7 @@
     // touches what actually gets saved (the stored note is always the raw
     // source text the user typed; this only ever builds a throwaway HTML
     // string for display). Supports: **bold**/__bold__, *italic*/_italic_,
-    // `code`, [text](url) links (http/https/mailto only), "- "/"* " bullet
+    // ~~strikethrough~~, `code`, [text](url) links (http/https/mailto only), "- "/"* " bullet
     // lists, "- [ ] " / "- [x] " task lists (clickable checkboxes), "1. "
     // numbered lists, "# ".."### " headings, "> " quotes, and
     // blank-line-separated paragraphs.
@@ -18,7 +18,7 @@
     // Security: the ENTIRE source is HTML-escaped first, before any
     // Markdown syntax is interpreted. Every tag this renderer subsequently
     // produces is one of a small, hardcoded set (<strong>, <em>, <code>,
-    // <a>, <ul>/<ol>/<li>, <h4>-<h6>, <blockquote>, <p>, <br>) - there is no
+    // <del>, <a>, <ul>/<ol>/<li>, <h4>-<h6>, <blockquote>, <p>, <br>, <hr>) - there is no
     // path from note content to arbitrary/raw HTML, so a note containing
     // "<script>...</script>" (or any other markup) always renders as inert,
     // visible text, never executes.
@@ -72,6 +72,9 @@
         out = out.replace(/(^|[^\w])__([^_]+)__(?!\w)/g, '$1<strong>$2</strong>');
         out = out.replace(/\*([^*]+)\*/g, '<em>$1</em>');
         out = out.replace(/(^|[^\w])_([^_]+)_(?!\w)/g, '$1<em>$2</em>');
+        // ~~strikethrough~~: no space just inside the markers, so a stray
+        // pair like "a ~~ b ~~ c" stays literal.
+        out = out.replace(/~~([^~\s](?:[^~]*[^~\s])?)~~/g, '<del>$1</del>');
 
         return out.replace(/\uE000(\d+)\uE001/g, (m, i) => stash[Number(i)]);
     };
@@ -83,6 +86,11 @@
     // needing a blank line around it. A blank line always ends the current
     // group. The input is already HTML-escaped, so a literal '>' is "&gt;".
     const classifyLine = (line, index) => {
+        // Horizontal rule: a line of only 3+ dashes, stars or underscores.
+        if (/^(?:-{3,}|\*{3,}|_{3,})\s*$/.test(line)) {
+            return { type: 'hr' };
+        }
+
         if (/^&gt;/.test(line)) {
             return { type: 'quote', text: line.replace(/^&gt;\s?/, '') };
         }
@@ -167,6 +175,12 @@
             }
 
             const info = classifyLine(line, index);
+
+            if (info.type === 'hr') {
+                flush();
+                out.push('<hr>');
+                return;
+            }
 
             if (info.type === 'heading') {
                 flush();

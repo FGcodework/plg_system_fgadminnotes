@@ -60,6 +60,30 @@ test('markdown preview renderer', async () => {
     eq('inline markup inside a quote', '> **b** `c_d`', '<blockquote><strong>b</strong> <code>c_d</code></blockquote>');
     eq('heading + list', '# H\n\n- a_b\n- *c*', '<h4>H</h4>\n<ul><li>a_b</li><li><em>c</em></li></ul>');
 
+    // --- horizontal rule ---
+    eq('--- between paragraphs', 'a\n\n---\n\nb', '<p>a</p>\n<hr>\n<p>b</p>');
+    eq('--- directly under text (no blank line)', 'a\n---\nb', '<p>a</p>\n<hr>\n<p>b</p>');
+    eq('*** is a rule', '***', '<hr>');
+    eq('___ is a rule', '___', '<hr>');
+    eq('long rule with trailing spaces', '-------  ', '<hr>');
+    eq('two dashes are text', '--', '<p>--</p>');
+    eq('"--- text" is text', '--- text', '<p>--- text</p>');
+    eq('"***bold***" is not a rule', '***bold***', '<p><em><strong>bold</strong></em></p>');
+    eq('a rule inside a quote stays quote text', '> ---', '<blockquote>---</blockquote>');
+    eq('bullet "- ---" is a list item, not a rule', '- ---', '<ul><li>---</li></ul>');
+
+    // --- strikethrough ---
+    eq('~~x~~', '~~weg~~', '<p><del>weg</del></p>');
+    eq('two strikes on a line', '~~a~~ a ~~b c~~', '<p><del>a</del> a <del>b c</del></p>');
+    eq('inside bold', '**~~x~~**', '<p><strong><del>x</del></strong></p>');
+    eq('around bold', '~~**x** y~~', '<p><del><strong>x</strong> y</del></p>');
+    eq('single tildes are text', 'a ~ b ~ c', '<p>a ~ b ~ c</p>');
+    eq('spaces just inside the markers: stays literal', 'a ~~ b ~~ c', '<p>a ~~ b ~~ c</p>');
+    eq('code keeps ~~ literal', '`~~x~~`', '<p><code>~~x~~</code></p>');
+    eq('in a list item', '- ~~done~~', '<ul><li><del>done</del></li></ul>');
+    eq('in a link label', '[~~old~~](https://a.sk)', '<p><a href="https://a.sk" target="_blank" rel="noopener noreferrer"><del>old</del></a></p>');
+    eq('HTML inside is escaped', '~~<b>x</b>~~', '<p><del>&lt;b&gt;x&lt;/b&gt;</del></p>');
+
     // --- inline ---
     has('italic _x_', 'toto je _kurziva_ ok', (o) => o.includes('<em>kurziva</em>'));
     has('bold __x__', '__tučné__ text', (o) => o.includes('<strong>tučné</strong>'));

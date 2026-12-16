@@ -5,6 +5,13 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions before 1.3.0 were developed as "Quick Admin Notes"; dates are listed
 from 1.6.1 on.
 
+## [1.12.0] - 2026-12-16
+
+### Added
+- Markdown preview: `~~strikethrough~~` and horizontal rules (a line of only
+  `---`, `***` or `___`). Tables stay unsupported on purpose, to keep the
+  renderer small and safe.
+
 ## [1.11.0] - 2026-12-16
 
 ### Added
