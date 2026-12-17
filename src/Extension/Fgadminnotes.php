@@ -290,6 +290,12 @@ final class Fgadminnotes extends CMSPlugin implements SubscriberInterface
                     'previewToggleEdit'    => Text::_('PLG_SYSTEM_FGADMINNOTES_PREVIEW_TOGGLE_EDIT'),
                     'rotateRunning'        => Text::_('PLG_SYSTEM_FGADMINNOTES_JS_ROTATE_RUNNING'),
                     'rotateResult'         => Text::_('PLG_SYSTEM_FGADMINNOTES_JS_ROTATE_RESULT'),
+                    'confirm'              => [
+                        'title'   => Text::_('PLG_SYSTEM_FGADMINNOTES_JS_CONFIRM_TITLE'),
+                        'ok'      => Text::_('JYES'),
+                        'cancel'  => Text::_('JCANCEL'),
+                        'discard' => Text::_('PLG_SYSTEM_FGADMINNOTES_JS_CONFIRM_DISCARD'),
+                    ],
                     'rotateVersions'       => Text::_('PLG_SYSTEM_FGADMINNOTES_JS_ROTATE_VERSIONS'),
                 ],
             ]

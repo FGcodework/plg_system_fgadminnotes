@@ -1195,10 +1195,20 @@
                 return;
             }
 
-            if (dirty[type] && !window.confirm(hText.replaceConfirm || '')) {
+            if (dirty[type]) {
+                confirmDialog(hText.replaceConfirm || '', hText.restore, false).then((ok) => {
+                    if (ok) {
+                        fetchAndRestore(type, id, textarea);
+                    }
+                });
+
                 return;
             }
 
+            fetchAndRestore(type, id, textarea);
+        };
+
+        const fetchAndRestore = (type, id, textarea) => {
             ajax({ task: 'historyText', type, id: String(id) })
                 .then((data) => {
                     const result = Array.isArray(data) ? data[0] : data;
@@ -1220,19 +1230,21 @@
         const deleteVersions = (type, id) => {
             const all = id === null;
 
-            if (!window.confirm(all ? (hText.confirmDeleteAll || '') : (hText.confirmDelete || ''))) {
-                return;
-            }
+            confirmDialog(all ? (hText.confirmDeleteAll || '') : (hText.confirmDelete || ''), all ? hText.deleteAll : hText.delete).then((ok) => {
+                if (!ok) {
+                    return;
+                }
 
-            ajax(all ? { task: 'historyDelete', type, all: '1' } : { task: 'historyDelete', type, id: String(id) })
-                .then(() => loadHistory(type))
-                .catch((err) => {
-                    const info = historyBox(type) && historyBox(type).querySelector('[data-fgan-history-info]');
+                ajax(all ? { task: 'historyDelete', type, all: '1' } : { task: 'historyDelete', type, id: String(id) })
+                    .then(() => loadHistory(type))
+                    .catch((err) => {
+                        const info = historyBox(type) && historyBox(type).querySelector('[data-fgan-history-info]');
 
-                    if (info) {
-                        info.textContent = errorMessage(err, hText.error || '');
-                    }
-                });
+                        if (info) {
+                            info.textContent = errorMessage(err, hText.error || '');
+                        }
+                    });
+            });
         };
 
         modal.addEventListener('click', (e) => {
@@ -1353,11 +1365,98 @@
             }
         };
 
-        const closeModal = () => {
-            if ((dirty.shared || dirty.private) && !window.confirm(options.text.unsaved)) {
+        // --- 1.14.4: in-page confirmation (replaces window.confirm) ---
+        // A small dialog layered over the notes modal: message, a safe
+        // "Cancel" (focused by default, Escape and a click on the backdrop
+        // also cancel) and the confirming button. Resolves true / false.
+        // The notes underneath are made inert while it is open.
+        let confirmEl = null;
+        let confirmOpen = false;
+
+        const confirmDialog = (message, okLabel, danger = true) => new Promise((resolve) => {
+            if (confirmOpen) {
+                resolve(false);
                 return;
             }
 
+            const cText = options.text.confirm || {};
+
+            if (!confirmEl) {
+                confirmEl = document.createElement('div');
+                confirmEl.className = 'fgan-confirm';
+                confirmEl.hidden = true;
+                confirmEl.innerHTML = '<div class="fgan-confirm-box" role="alertdialog" aria-modal="true" aria-labelledby="fgan-confirm-title">'
+                    + '<div class="fgan-confirm-icon" aria-hidden="true">'
+                    + '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
+                    + '<circle cx="12" cy="12" r="10"></circle><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"></path><path d="M12 17h.01"></path></svg></div>'
+                    + '<h2 class="fgan-confirm-title" id="fgan-confirm-title"></h2>'
+                    + '<p class="fgan-confirm-text" id="fgan-confirm-text"></p>'
+                    + '<div class="fgan-confirm-actions">'
+                    + '<button type="button" class="btn" data-fgan-confirm-cancel></button>'
+                    + '<button type="button" class="btn" data-fgan-confirm-ok></button>'
+                    + '</div></div>';
+                modal.appendChild(confirmEl);
+            }
+
+            const box = confirmEl.querySelector('.fgan-confirm-box');
+            const okBtn = confirmEl.querySelector('[data-fgan-confirm-ok]');
+            const cancelBtn = confirmEl.querySelector('[data-fgan-confirm-cancel]');
+            const previous = document.activeElement;
+
+            confirmEl.querySelector('.fgan-confirm-title').textContent = cText.title || '';
+            confirmEl.querySelector('.fgan-confirm-text').textContent = message;
+            box.setAttribute('aria-describedby', 'fgan-confirm-text');
+            okBtn.textContent = okLabel || cText.ok || 'OK';
+            okBtn.className = `btn ${danger ? 'btn-danger' : 'btn-primary'}`;
+            cancelBtn.textContent = cText.cancel || 'Cancel';
+
+            const others = Array.from(modal.children).filter((c) => c !== confirmEl);
+
+            others.forEach((c) => c.setAttribute('inert', ''));
+            confirmOpen = true;
+            confirmEl.hidden = false;
+            cancelBtn.focus();
+
+            const finish = (result) => {
+                confirmEl.removeEventListener('click', onClick);
+                confirmEl.removeEventListener('keydown', onKey);
+                confirmEl.hidden = true;
+                confirmOpen = false;
+                others.forEach((c) => c.removeAttribute('inert'));
+
+                if (previous && document.body.contains(previous) && previous.focus) {
+                    previous.focus();
+                }
+
+                resolve(result);
+            };
+
+            const onClick = (e) => {
+                if (e.target.closest('[data-fgan-confirm-ok]')) {
+                    finish(true);
+                } else if (e.target.closest('[data-fgan-confirm-cancel]') || e.target === confirmEl) {
+                    finish(false);
+                }
+            };
+
+            const onKey = (e) => {
+                // Nothing typed here may reach the notes underneath.
+                e.stopPropagation();
+
+                if (e.key === 'Escape') {
+                    e.preventDefault();
+                    finish(false);
+                } else if (e.key === 'Tab') {
+                    e.preventDefault();
+                    (document.activeElement === cancelBtn ? okBtn : cancelBtn).focus();
+                }
+            };
+
+            confirmEl.addEventListener('click', onClick);
+            confirmEl.addEventListener('keydown', onKey);
+        });
+
+        const reallyCloseModal = () => {
             // Closing with unsaved text was just confirmed: an autosave must
             // not quietly save it afterwards.
             ['shared', 'private'].forEach((t) => {
@@ -1379,6 +1478,24 @@
                 : trigger;
             restoreTarget.focus();
             previouslyFocusedElement = null;
+        };
+
+        const closeModal = () => {
+            if (confirmOpen) {
+                return;
+            }
+
+            if (dirty.shared || dirty.private) {
+                confirmDialog(options.text.unsaved, (options.text.confirm || {}).discard).then((ok) => {
+                    if (ok) {
+                        reallyCloseModal();
+                    }
+                });
+
+                return;
+            }
+
+            reallyCloseModal();
         };
 
         trigger.addEventListener('click', openModal);
@@ -1922,7 +2039,7 @@
         });
 
         // Closing the modal (its own close button/overlay/Escape) already
-        // confirms via closeModal()'s window.confirm() when something is
+        // confirms via closeModal()'s confirmation dialog when something is
         // dirty. This covers every OTHER way to lose that unsaved text:
         // navigating to a different admin page, refreshing, or closing the
         // tab/browser. Only registers the prompt when there is actually

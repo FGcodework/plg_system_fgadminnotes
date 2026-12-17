@@ -5,6 +5,23 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions before 1.3.0 were developed as "Quick Admin Notes"; dates are listed
 from 1.6.1 on.
 
+## [1.14.5] - 2026-12-17
+
+### Changed
+- The confirmation dialog now looks like the one in FG Sites Manager: round
+  question-mark icon, "Please confirm" heading, centred text, two equal
+  buttons (outlined Cancel, filled confirm button) and a blurred backdrop.
+
+## [1.14.4] - 2026-12-17
+
+### Changed
+- The browser's native `confirm()` popup is replaced by an in-page dialog
+  layered over the notes: deleting a version / all versions, restoring over
+  unsaved text and closing with unsaved changes. The confirming button names
+  the action, "Cancel" is focused by default, Escape or a click on the
+  backdrop cancels, Tab stays inside the dialog and the notes underneath are
+  inert while it is open.
+
 ## [1.14.3] - 2026-12-16
 
 ### Changed

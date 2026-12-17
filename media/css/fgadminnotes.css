@@ -605,3 +605,86 @@ body.fgan-open {
     display: inline-block;
     margin-inline-start: .45rem;
 }
+
+/* 1.14.4: in-page confirmation dialog layered over the notes modal
+   (same look as the confirmation in FG Sites Manager). */
+.fgan-confirm {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+    background: rgba(20, 30, 50, .45);
+    -webkit-backdrop-filter: blur(2px);
+    backdrop-filter: blur(2px);
+}
+
+.fgan-confirm[hidden] {
+    display: none;
+}
+
+.fgan-confirm-box {
+    width: min(100%, 25rem);
+    padding: 1.5rem 1.5rem 1.25rem;
+    background: var(--body-bg, #fff);
+    color: var(--body-color, #212529);
+    border-radius: .75rem;
+    box-shadow: 0 12px 40px rgba(0, 0, 0, .3);
+    text-align: center;
+}
+
+.fgan-confirm-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 3.75rem;
+    height: 3.75rem;
+    margin: 0 auto .75rem;
+    border-radius: 50%;
+    background: #e3edfc;
+    color: #1a6bf0;
+}
+
+.fgan-confirm-title {
+    margin: 0 0 .5rem;
+    font-size: 1.1rem;
+    font-weight: 700;
+    line-height: 1.3;
+}
+
+.fgan-confirm-title:empty {
+    display: none;
+}
+
+.fgan-confirm-text {
+    margin: 0 0 1.25rem;
+    font-size: .95rem;
+    line-height: 1.45;
+    opacity: .75;
+}
+
+.fgan-confirm-actions {
+    display: flex;
+    gap: .75rem;
+}
+
+.fgan-confirm-actions .btn {
+    flex: 1 1 0;
+    padding: .55rem .75rem;
+    font-size: .95rem;
+    border-radius: .4rem;
+}
+
+.fgan-confirm-actions [data-fgan-confirm-cancel] {
+    background: transparent;
+    color: var(--template-bg-dark, #2d4a72);
+    border: 1px solid var(--template-bg-dark, #2d4a72);
+}
+
+.fgan-confirm-actions .btn-primary {
+    background: var(--template-bg-dark, #2d4a72);
+    border-color: var(--template-bg-dark, #2d4a72);
+    color: #fff;
+}

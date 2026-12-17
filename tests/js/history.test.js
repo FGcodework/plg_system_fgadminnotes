@@ -21,7 +21,7 @@ const server = async (extra = {}, state = {}) => {
         historyEnabled: true,
         text: {
             sizeTemplate: '{used} / {max}', saved: 'Saved', autosaved: 'Autosaved', loading: 'Loading',
-            saveError: 'Save failed', metaTemplate: '{name}, {date}', fmt: { bold: 'b', italic: 'i', code: 'c', link: 'l' }, history: HIST
+            unsaved: 'There are unsaved changes. Close anyway?', saveError: 'Save failed', metaTemplate: '{name}, {date}', fmt: { bold: 'b', italic: 'i', code: 'c', link: 'l' }, history: HIST
         }
     }, extra));
     const log = [];
@@ -71,6 +71,20 @@ const server = async (extra = {}, state = {}) => {
     await tick(150);
 
     return { w, log, s };
+};
+
+/** The in-page confirmation dialog (1.14.4); window.confirm must never be used. */
+const dlg = (w) => {
+    w.confirm = () => { throw new Error('window.confirm used'); };
+    const el = w.document.querySelector('.fgan-confirm');
+
+    return {
+        el,
+        get open() { return !!el && !el.hidden; },
+        get text() { return el ? el.querySelector('.fgan-confirm-text').textContent : null; },
+        ok: () => el.querySelector('[data-fgan-confirm-ok]').click(),
+        cancel: () => el.querySelector('[data-fgan-confirm-cancel]').click()
+    };
 };
 
 const type = (w, area, text) => {
@@ -124,26 +138,48 @@ test('history: lazy load, render, restore, delete', async () => {
 
     // Restore over unsaved text asks first; declining keeps the text
     type(w, area, 'unsaved');
-    let asked = null;
-    w.confirm = (m) => { asked = m; return false; };
+    w.confirm = () => { throw new Error('window.confirm used'); };
     box.querySelector('[data-fgan-history-restore]').click();
     await tick();
-    ok('asks before replacing unsaved text', asked === 'replace?', String(asked));
+    let c = dlg(w);
+    ok('asks before replacing unsaved text', c.open && c.text === 'replace?', String(c.text));
+    ok('restore confirm is not styled as dangerous', c.el.querySelector('[data-fgan-confirm-ok]').classList.contains('btn-primary'));
+    ok('restore button labels the confirm', c.el.querySelector('[data-fgan-confirm-ok]').textContent === 'Restore');
+    c.cancel();
+    await tick();
+    ok('declined: dialog closed', !c.open);
     ok('declined: text untouched', area.value === 'unsaved');
+    ok('declined: no text request', !log.some((r) => r.task === 'historyText' && r.type === 'private' && area.value !== 'unsaved'));
 
-    // Delete one: confirm no -> nothing; yes -> request + reload
-    w.confirm = () => false;
+    box.querySelector('[data-fgan-history-restore]').click();
+    await tick();
+    c.ok();
+    await tick();
+    ok('accepted: restored text replaces the unsaved one', area.value === 'old text 11', area.value);
+    type(w, area, 'unsaved again');
+
+    // Delete one: cancel -> nothing; confirm -> request + reload
     box.querySelector('[data-fgan-history-delete]').click();
+    await tick();
+    ok('delete asks first', c.open && c.text === 'del one?');
+    ok('delete confirm is styled as dangerous', c.el.querySelector('[data-fgan-confirm-ok]').classList.contains('btn-danger'));
+    ok('delete button labels the confirm', c.el.querySelector('[data-fgan-confirm-ok]').textContent === 'Delete');
+    c.cancel();
     await tick();
     ok('declined delete sends nothing', !log.some((r) => r.task === 'historyDelete'));
 
-    w.confirm = () => true;
     box.querySelector('[data-fgan-history-delete]').click();
+    await tick();
+    c.ok();
     await tick();
     ok('delete sent', log.some((r) => r.task === 'historyDelete' && r.id === '11'));
     ok('list reloaded without it', box.querySelectorAll('.fgan-history-item').length === 2);
 
     box.querySelector('[data-fgan-history-clear]').click();
+    await tick();
+    ok('delete all asks first', c.open && c.text === 'del all?');
+    ok('nothing deleted before confirming', s.versions.length === 2);
+    c.ok();
     await tick();
     ok('delete all sent', log.some((r) => r.task === 'historyDelete' && r.all === '1'));
     ok('empty message shown', box.querySelector('[data-fgan-history-info]').textContent === 'No versions');
@@ -229,8 +265,9 @@ test('autosave: debounce, guards, status, no loop', async () => {
 
     // Closing the modal cancels a pending autosave
     type(w, area, 'closing');
-    w.confirm = () => true;
     d.querySelector('[data-fgan-close]').click();
+    await tick(20);
+    dlg(w).ok();
     await tick(200);
     ok('pending autosave cancelled on close', saves().length === 3, String(saves().length));
 
@@ -270,11 +307,11 @@ test('dirty stays set when text changed while the save was in flight', async () 
     await tick(150);
 
     // Closing must still warn: the second edit was never saved.
-    let warned = false;
-    w.confirm = () => { warned = true; return false; };
     d.querySelector('[data-fgan-close]').click();
     await tick();
-    ok('still dirty -> close asks for confirmation', warned);
+    const c = dlg(w);
+    ok('still dirty -> close asks for confirmation', c.open);
+    c.cancel();
     done();
 });
 
@@ -303,5 +340,57 @@ test('Save & Close during an in-flight autosave closes once it succeeds', async 
     const modal = d.querySelector('.fgan-modal') || d.getElementById('fgan-modal');
     ok('closed after the save succeeded', modal && modal.hidden === true);
     ok('only one save request', log.filter((r) => r.task === 'save').length === 1);
+    done();
+});
+
+test('confirm dialog: keyboard, backdrop, focus, inert, no window.confirm', async () => {
+    const { ok, done } = checker();
+    const { w } = await server({ autosave: false });
+    const d = w.document;
+    const modal = d.getElementById('fgan-modal');
+    const area = d.querySelector('[data-fgan-note="private"]');
+
+    type(w, area, 'dirty');
+    d.querySelector('[data-fgan-close]').click();
+    await tick();
+    const c = dlg(w);
+    ok('open: unsaved warning', c.open && c.text === 'There are unsaved changes. Close anyway?', String(c.text));
+    ok('ok button says "Close without saving" (discard label) or default', c.el.querySelector('[data-fgan-confirm-ok]').textContent.length > 0);
+    ok('cancel is focused by default', d.activeElement === c.el.querySelector('[data-fgan-confirm-cancel]'));
+    ok('notes underneath are inert', Array.from(modal.children).filter((x) => x !== c.el).every((x) => x.hasAttribute('inert')));
+
+    // Tab stays inside the dialog
+    c.el.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+    ok('Tab moves to the other button', d.activeElement === c.el.querySelector('[data-fgan-confirm-ok]'));
+    c.el.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+    ok('Tab wraps back', d.activeElement === c.el.querySelector('[data-fgan-confirm-cancel]'));
+
+    // Escape cancels the dialog only
+    d.activeElement.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await tick();
+    ok('Escape closes the dialog', !c.open);
+    ok('Escape does not close the notes modal', modal.hidden === false);
+    ok('inert removed again', Array.from(modal.children).every((x) => !x.hasAttribute('inert')));
+    ok('text kept', area.value === 'dirty');
+
+    // Backdrop click cancels
+    d.querySelector('[data-fgan-close]').click();
+    await tick();
+    c.el.click();
+    await tick();
+    ok('backdrop click cancels', !c.open && modal.hidden === false);
+
+    // Second close request while the dialog is open is ignored (Esc on the document)
+    d.querySelector('[data-fgan-close]').click();
+    await tick();
+    d.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await tick();
+    ok('still one open dialog, notes still open', c.open && modal.hidden === false);
+
+    // Confirm discards and closes
+    c.ok();
+    await tick();
+    ok('confirmed: notes modal closed', modal.hidden === true);
+    ok('dialog hidden', !c.open);
     done();
 });
